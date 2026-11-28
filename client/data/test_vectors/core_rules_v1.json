@@ -1,0 +1,132 @@
+{
+  "schema_version": "1.0.0",
+  "ruleset_version": "1.2.0",
+  "description": "Cross-engine deterministic contract test vectors shared by Godot (GDScript) and Fastify (TypeScript) rules engines.",
+  "vectors": [
+    {
+      "id": "deploy_safe_zone_blocks_capture",
+      "room_size": 2,
+      "setup": {
+        "blue_token_0_space": 17,
+        "yellow_token_0_space": 19
+      },
+      "dice_roll": 2,
+      "expected": {
+        "blue_token_0_space": 19,
+        "yellow_token_0_eliminated": false
+      }
+    },
+    {
+      "id": "smoke_bomb_does_not_block_ordinary_capture",
+      "room_size": 2,
+      "setup": {
+        "blue_token_0_space": 2,
+        "yellow_token_0_space": 5,
+        "yellow_token_0_smoked": true
+      },
+      "dice_roll": 3,
+      "expected": {
+        "blue_token_0_space": 5,
+        "yellow_token_0_eliminated": true
+      }
+    },
+    {
+      "id": "shield_does_not_block_ordinary_capture",
+      "room_size": 2,
+      "setup": {
+        "blue_token_0_space": 2,
+        "yellow_token_0_space": 5,
+        "yellow_token_0_shielded": true
+      },
+      "dice_roll": 3,
+      "expected": {
+        "blue_token_0_space": 5,
+        "yellow_token_0_eliminated": true
+      }
+    },
+    {
+      "id": "vault_gate_banking_triggers_coin_victory_1v1",
+      "room_size": 2,
+      "setup": {
+        "blue_secured_loot": 120,
+        "blue_token_0_space": 34,
+        "blue_token_0_carried": [
+          "diamond_chest"
+        ]
+      },
+      "dice_roll": 2,
+      "expected": {
+        "blue_secured_loot": 150,
+        "match_over": true,
+        "winner_seat": 0,
+        "end_reason": "banked_coins"
+      }
+    },
+    {
+      "id": "lane_exit_cannot_u_turn",
+      "room_size": 2,
+      "setup": {
+        "blue_token_0_space": 37,
+        "blue_token_0_spoke_dir": "outward"
+      },
+      "dice_roll": 3,
+      "expected": {
+        "blue_token_0_legal_destinations": [
+          0
+        ],
+        "blue_token_0_space": 0
+      }
+    },
+    {
+      "id": "rival_vault_gate_does_not_bank",
+      "room_size": 2,
+      "setup": {
+        "blue_token_0_space": 16,
+        "blue_token_0_carried": [
+          "gold_bag"
+        ]
+      },
+      "dice_roll": 2,
+      "expected": {
+        "blue_token_0_space": 18,
+        "blue_secured_loot": 0
+      }
+    },
+    {
+      "id": "loop_wrap_through_own_gate_banks",
+      "room_size": 2,
+      "setup": {
+        "blue_token_0_space": 34,
+        "blue_token_0_carried": [
+          "gold_bag",
+          "diamond_chest"
+        ]
+      },
+      "dice_roll": 3,
+      "expected": {
+        "blue_token_0_legal_destinations": [
+          1,
+          37
+        ],
+        "blue_token_0_space": 1,
+        "blue_secured_loot": 40
+      }
+    },
+    {
+      "id": "royal_vault_junction_crossing",
+      "room_size": 2,
+      "setup": {
+        "blue_token_0_space": 37,
+        "blue_token_0_spoke_dir": "inward"
+      },
+      "dice_roll": 5,
+      "expected": {
+        "blue_token_0_legal_destinations": [
+          39,
+          42,
+          45
+        ]
+      }
+    }
+  ]
+}

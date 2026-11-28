@@ -1,0 +1,48 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Ludo: Heist - Battle Royale"
+config/description="2.5D competitive Ludo-inspired heist board game supporting 1v1 Heist Duel and 4-player Heist Battle Royale."
+run/main_scene="res://scenes/app/MainMenu.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+config/quit_on_go_back=false
+
+[autoload]
+
+SettingsStore="*res://autoload/SettingsStore.gd"
+AudioManager="*res://autoload/AudioManager.gd"
+AppRouter="*res://autoload/AppRouter.gd"
+
+[display]
+
+window/size/viewport_width=1080
+window/size/viewport_height=1920
+window/size/window_width_override=540
+window/size/window_height_override=960
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
+
+[dotnet]
+
+project/assembly_name="Ludo- Heist - Battle Royale"
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[rendering]
+
+renderer/rendering_method="mobile"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=1
+environment/defaults/default_clear_color=Color(0.06, 0.08, 0.14, 1)

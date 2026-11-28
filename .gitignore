@@ -1,0 +1,16 @@
+# Godot
+client/.godot/
+*.translation
+# Build output (APKs are rebuilt from client/export_presets.cfg)
+build/
+*.apk
+*.aab
+*.idsig
+# Signing keys never go in git
+*.keystore
+*.jks
+# Python / OS
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

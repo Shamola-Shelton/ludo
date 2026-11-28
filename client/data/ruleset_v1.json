@@ -1,0 +1,86 @@
+{
+  "ruleset_version": "1.2.0",
+  "board_file": "board.json",
+  "tokens_per_player": 4,
+  "starting_deployed_tokens": 1,
+  "deploy_roll_value": 6,
+  "emergency_deploy_values": [
+    5,
+    6
+  ],
+  "zero_board_upkeep_penalty": 10,
+  "bonus_roll_on_six": true,
+  "bonus_roll_on_capture": true,
+  "max_consecutive_sixes": 2,
+  "one_way_spokes": true,
+  "center_junction": true,
+  "center_capture_limit": 1,
+  "capture_eliminates_token": true,
+  "token_carry_limit": 2,
+  "player_gadget_limit": 2,
+  "treasure_values": {
+    "gold_bag": 10,
+    "diamond_chest": 30,
+    "royal_treasure": 100
+  },
+  "gadget_pool": [
+    "blaster",
+    "dynamite",
+    "smoke_bomb",
+    "shield"
+  ],
+  "gadgets": {
+    "blaster": {
+      "range_steps": 3,
+      "blocked_by_shield": true,
+      "blocked_by_smoke": true
+    },
+    "dynamite": {
+      "range_steps": 4,
+      "detonate_after_turns": 1,
+      "blocked_by_shield": true,
+      "blocked_by_smoke": false
+    },
+    "smoke_bomb": {
+      "blocks_targeted_gadgets": true,
+      "blocks_ordinary_capture": false,
+      "duration_until_owner_next_turn": true
+    },
+    "shield": {
+      "absorbs_hits": 1,
+      "blocks_ordinary_capture": false
+    }
+  },
+  "room_configs": {
+    "2": {
+      "mode_id": "heist_duel_1v1",
+      "active_seats": [
+        0,
+        2
+      ],
+      "max_rounds": 16,
+      "banked_coin_win_target": 110,
+      "grand_heist_announce_round": 4,
+      "grand_heist_open_round": 6,
+      "max_board_gold": 2,
+      "max_board_diamond": 2,
+      "max_board_gadgets": 2
+    },
+    "4": {
+      "mode_id": "heist_battle_royale_4p",
+      "active_seats": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "max_rounds": 18,
+      "banked_coin_win_target": 140,
+      "grand_heist_announce_round": 5,
+      "grand_heist_open_round": 7,
+      "max_board_gold": 4,
+      "max_board_diamond": 4,
+      "max_board_gadgets": 4
+    }
+  }
+}
