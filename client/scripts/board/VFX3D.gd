@@ -22,6 +22,7 @@ void fragment() {
 """
 
 static var _ray_shader: Shader = null
+static var _ray_discs: Dictionary = {}   # radius -> PlaneMesh
 
 
 ## Flat burst of light lying on the board. The camera looks down steeply, so light columns
@@ -31,9 +32,11 @@ static func make_ray_disc(col: Color, radius: float, strength: float = 1.0) -> M
 		_ray_shader = Shader.new()
 		_ray_shader.code = RAY_SHADER
 	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2.ONE * radius * 2.0
-	mi.mesh = pm
+	if not _ray_discs.has(radius):
+		var pm := PlaneMesh.new()
+		pm.size = Vector2.ONE * radius * 2.0
+		_ray_discs[radius] = pm
+	mi.mesh = _ray_discs[radius]
 	var m := ShaderMaterial.new()
 	m.shader = _ray_shader
 	m.set_shader_parameter("tint", col)

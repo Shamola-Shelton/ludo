@@ -182,7 +182,7 @@ func close_modal() -> void:
 
 
 ## Dimmed card in the middle of the screen. Long content scrolls.
-func make_modal(heading: String) -> VBoxContainer:
+func make_modal(heading: String, width: float = 890.0) -> VBoxContainer:
 	close_modal()
 	var backdrop := ColorRect.new()
 	backdrop.color = Color(0.01, 0.02, 0.06, 0.88)
@@ -204,7 +204,7 @@ func make_modal(heading: String) -> VBoxContainer:
 	scroll.add_child(vb)
 	vb.add_child(make_label(heading, 56, UIStyle.GOLD, 12))
 	var limit := get_viewport_rect().size.y - 150.0
-	var fit := func() -> void: scroll.custom_minimum_size = Vector2(890, minf(limit, vb.get_combined_minimum_size().y))
+	var fit := func() -> void: scroll.custom_minimum_size = Vector2(width, minf(limit, vb.get_combined_minimum_size().y))
 	vb.minimum_size_changed.connect(fit)
 	fit.call_deferred()
 	return vb

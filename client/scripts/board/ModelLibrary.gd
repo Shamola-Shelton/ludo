@@ -24,11 +24,11 @@ static func instantiate_model(model_name: String) -> Node3D:
 ## The same model as one mesh. For props that are never taken apart or recoloured.
 static func instantiate_merged(model_name: String) -> Node3D:
 	if not _merged.has(model_name):
-		var full := instantiate_model(model_name)
-		if full == null:
-			return null
-		_merged[model_name] = MeshMerger.merge_by_material(full)
-		full.free()
+		_merged[model_name] = MeshMerger.baked("prop_" + model_name, func() -> Mesh:
+			var full := instantiate_model(model_name)
+			var mesh := MeshMerger.merge_by_material(full)
+			full.free()
+			return mesh)
 	var root := Node3D.new()
 	var mi := MeshInstance3D.new()
 	mi.mesh = _merged[model_name]

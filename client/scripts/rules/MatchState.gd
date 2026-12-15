@@ -33,7 +33,8 @@ var players: Dictionary = {}
 
 # Token Dictionary schema:
 # { id, seat, slot, space_id (-1=base, -2=eliminated, 0..48=board),
-#   carried_loot: Array[String], shielded: bool, smoked_until_owner_turn: bool }
+#   carried_loot: Array[String], shielded: bool, smoked_until_owner_turn: bool,
+#   tour: int, only in Master Heist: see RulesEngine.MASTER }
 var tokens_by_id: Dictionary = {}
 
 # Board items & hazards
@@ -149,6 +150,8 @@ static func from_dict(d: Dictionary) -> MatchState:
 			var t: Dictionary = raw
 			for f in ["id", "seat", "slot", "space_id"]:
 				t[f] = int(t[f])
+			if t.has("tour"):
+				t["tour"] = int(t["tour"])
 			tokens.append(t)
 			st.tokens_by_id[int(t["id"])] = t
 		p["tokens"] = tokens

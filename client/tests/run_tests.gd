@@ -40,8 +40,10 @@ func _init() -> void:
 	_test_crown_return()
 	_test_state_round_trip()
 	_test_weekly_heists()
+	_test_master_heist()
 	_test_profile_and_shop()
 	_test_translations()
+	_test_baked_meshes()
 	_test_lessons()
 	# `-- --quick` runs 50 sims per format for fast iteration; CI runs the full 1,000.
 	var sims := 50 if OS.get_cmdline_user_args().has("--quick") else 1000
@@ -1198,7 +1200,84 @@ func _test_wallet(p: Node) -> void:
 		_expect(int(item["price"]) == 0 or Cosmetics.make_hat(String(item["id"])) != null, "The hat %s has a model" % item["id"])
 
 
+## Master Heist: banking needs the middle and two other hatches, two lanes are closed, and the
+## normal rules know nothing about it.
+func _test_master_heist() -> void:
+	var normal := RulesEngine.create_default(3)
+	var humans: Array[int] = [0]
+	_expect(not normal.is_master() and not normal.create_match(4, humans).tokens_by_id[0].has("tour"), "Normal matches have no tour")
+	var eng := RulesEngine.create_default(3)
+	eng.override_rules(RulesEngine.MASTER)
+	_expect(not normal.is_master(), "Master Heist leaves the shared rules alone")
+	for size in [2, 4]:
+		var fresh := eng.create_match(size, humans)
+		_expect(fresh.max_rounds == normal.create_match(size, humans).max_rounds + 8, "%dP Master Heist is 8 rounds longer" % size)
+	for seat in range(4):
+		var deploy := int(eng.graph.get_seat(seat)["deploy_tile"])
+		_expect(eng.steps_to_bank(seat, deploy, "none", 0) == 24, "Seat %d has 24 steps from its star to the bank" % seat)
+		var exits := eng.get_paths(seat, 48, 1, "none").map(func(p: Dictionary) -> int: return int(p["destination"]))
+		_expect(exits.size() == 2 and not exits.has(int(eng.graph.get_lane_ends(int(eng.graph.get_seat(seat)["vault_gate_tile"]))[1])), "Seat %d leaves the middle by two lanes, not its own" % seat)
+		var gate := int(eng.graph.get_seat(seat)["vault_gate_tile"])
+		var dests := eng.get_paths(seat, gate, 1, "none").map(func(p: Dictionary) -> int: return int(p["destination"]))
+		_expect(dests.size() == 1, "Seat %d can't enter its own lane" % seat)
+
+	# Blue walks past its hatch (35) with a bag, first too early and then with everything done
+	for case in [[0, false], [16, false], [2 | 8, false], [16 | 2, false], [16 | 2 | 1, false], [16 | 2 | 8, true], [16 | 4 | 8, true]]:
+		var st := eng.create_match(2, humans)
+		var tok: Dictionary = st.tokens_by_id[0]
+		tok["space_id"] = 33
+		tok["tour"] = case[0]
+		tok["carried_loot"] = ["gold_bag"]
+		eng.roll_dice(st, 4)
+		var legal := eng.get_legal_moves(st)
+		var pick := -1
+		for i in range(legal.size()):
+			if int(legal[i]["token_id"]) == 0 and int(legal[i]["destination"]) == 1:
+				pick = i
+		_expect(bool(legal[pick]["crosses_vault_gate"]) == case[1], "Tour %d: the move says whether it banks" % case[0])
+		eng.apply_move(st, pick)
+		_expect((int(st.players[0]["secured_loot"]) == 10) == case[1], "Tour %d: banks only when the tour is done" % case[0])
+		_expect((tok["carried_loot"] as Array).is_empty() == case[1], "Tour %d: otherwise the loot stays in hand" % case[0])
+		_expect(int(tok["tour"]) == (0 if case[1] else int(case[0]) | 1), "Tour %d: starts again after banking" % case[0])
+		var copy := MatchState.from_dict(JSON.parse_string(JSON.stringify(st.to_dict())))
+		_expect(copy.tokens_by_id[0]["tour"] is int and copy.checksum() == st.checksum(), "Tour %d: survives saving" % case[0])
+
+	var ends := {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in range(60):
+		eng._rng.seed = 100 + i
+		var st := eng.create_match(2 if i % 2 == 0 else 4, humans)
+		var guard := 0
+		while st.phase != MatchState.TurnPhase.MATCH_OVER and guard < 4000:
+			guard += 1
+			var gadget := BotAI.choose_gadget_action(st, eng, "", "normal", rng)
+			if not gadget.is_empty():
+				eng.apply_gadget(st, gadget)
+			elif st.phase == MatchState.TurnPhase.AWAITING_ROLL:
+				eng.roll_dice(st)
+			else:
+				eng.apply_move(st, BotAI.choose_move_index(st, eng, rng, "", "normal"))
+		ends[st.end_reason] = int(ends.get(st.end_reason, 0)) + 1
+	_expect(not ends.has("") and int(ends.get("banked_coins", 0)) > 30, "Master Heist matches end, mostly at the bank: %s" % ends)
+
+
 ## Every language has the same texts, with the same placeholders in the same order.
+## Merged meshes are made in advance. After changing a model, a shop colour or the board builder,
+## run tools/bake_meshes.gd.
+func _test_baked_meshes() -> void:
+	var merger: GDScript = load("res://scripts/board/MeshMerger.gd")
+	_expect(FileAccess.get_file_as_string("res://assets/models/baked/source.txt") == merger.source_hash(), "baked meshes are up to date (tools/bake_meshes.gd)")
+	var wanted: Array[String] = ["floor_loot", "hero_set"]
+	for theme in Cosmetics.list("theme"):
+		for seats in ["0123", "02"]:
+			wanted.append("board_%s_%s" % [theme["id"], seats])
+	for skin in Cosmetics.list("dice"):
+		wanted.append("dice_" + String(skin["id"]))
+	for key in wanted:
+		_expect(ResourceLoader.exists(merger.BAKED % key), "mesh is baked: " + key)
+
+
 func _test_translations() -> void:
 	var spec := RegEx.create_from_string("%\\+?[ds]")
 	var found := func(text: String) -> Array: return spec.search_all(text).map(func(m: RegExMatch) -> String: return m.get_string())
@@ -1217,6 +1296,8 @@ func _test_translations() -> void:
 					texts.append(step["text"])
 				for text in texts:
 					_expect(keys.has(text), "Lesson text is translated: %s" % text)
+			for text in Lessons.MASTER_LINES:
+				_expect(keys.has(text), "Master Heist text is translated: %s" % text)
 			for kind in ["outfit", "dice", "theme"]:
 				for item in Cosmetics.list(kind):
 					_expect(keys.has(item["name"]), "Shop item is translated: %s" % item["name"])

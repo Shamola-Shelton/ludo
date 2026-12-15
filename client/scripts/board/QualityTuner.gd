@@ -7,10 +7,12 @@ extends Node
 
 const STEPS := [1.0, 0.85, 0.72, 0.6, 0.6]
 const NO_SHADOWS_FROM := 4
+const NO_GLOW_FROM := 2      # on a budget phone glow costs as much as everything else together
 const TOO_SLOW_MS := 22.0
 const WINDOW := 45          # frames per measurement
 
 var key_light: DirectionalLight3D
+var environment: Environment
 var step := 0
 var _times: Array[float] = []
 var _last := 0
@@ -37,6 +39,8 @@ func _use(value: int) -> void:
 	get_viewport().scaling_3d_scale = STEPS[step]
 	if key_light != null:
 		key_light.shadow_enabled = step < NO_SHADOWS_FROM
+	if environment != null:
+		environment.glow_enabled = step < NO_GLOW_FROM
 
 
 func _process(_delta: float) -> void:

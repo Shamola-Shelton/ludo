@@ -32,21 +32,16 @@ func set_skin(id: String) -> void:
 		_cube_root.queue_free()
 	_cube_root = Node3D.new()
 	add_child(_cube_root)
-	var glb := ModelLibrary.instantiate_model("dice_bevelled")
-	if glb != null:
+	var mi := MeshInstance3D.new()
+	mi.mesh = MeshMerger.baked("dice_" + String(look["id"]), func() -> Mesh:
+		var glb := ModelLibrary.instantiate_model("dice_bevelled")
 		var pip := Color(String(look["pip"]))
-		var mi := MeshInstance3D.new()
-		mi.mesh = MeshMerger.merge(glb, func(_n: String) -> bool: return true, Vector3.ZERO,
+		var mesh := MeshMerger.merge(glb, func(_n: String) -> bool: return true, Vector3.ZERO,
 			{"DiceIvory": Color(String(look["body"])), "DicePip": pip, "DiceRedPip": Color("#D92F3A") if look["id"] == "ivory" else pip})
-		mi.scale = Vector3.ONE * 1.15
-		_cube_root.add_child(mi)
 		glb.free()
-	else:
-		var body := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(1.05, 1.05, 1.05)
-		body.mesh = box
-		_cube_root.add_child(body)
+		return mesh)
+	mi.scale = Vector3.ONE * 1.15
+	_cube_root.add_child(mi)
 	_cube_root.rotation = turned
 
 

@@ -11,6 +11,8 @@ extends Node3D
 ## - Flat markers: vault hatch on each Vault Gate, star on each Deploy Tile
 ## - Dynamic pickups (gold bags, diamond chests, Royal Treasure, gadget crates, dynamite)
 
+## Pickups that are drawn as one mesh (see ModelLibrary.instantiate_merged).
+const PROPS := ["gold_bag", "diamond_chest", "royal_treasure_chest", "gadget_crate", "dynamite_bundle"]
 const TILE_SIZE := 1.0
 const TILE_TOP_Y := 0.22
 const BASE_TOP_Y := 0.28
@@ -57,6 +59,7 @@ var theme: Dictionary = Cosmetics.find("theme", "vault")
 
 var graph: BoardGraph
 var _active_seats: Array[int] = []
+static var _floor_shader: Shader = null
 var _board_model: Node3D
 var _pickups_container: Node3D
 var _tile_nodes: Dictionary = {}          # sid -> MeshInstance3D
@@ -71,6 +74,8 @@ var _gate_glows: Dictionary = {}          # seat -> MeshInstance3D light burst o
 var _gate_ready_seat: int = -1            # crew that is carrying loot and can bank it
 var _active_seat: int = -1
 var _tags_container: Node3D
+var _closed_signs: Node3D
+var _closed_gates: Array[int] = []
 var _dressing: Node3D
 
 
@@ -85,20 +90,23 @@ func build_board(p_graph: BoardGraph, active_seats: Array[int]) -> void:
 	_trim_mats.clear()
 	_gate_glows.clear()
 
-	_build_ground()
+	for step in BUILD_STEPS:
+		call(step)
+
+
+## In this order. AppRouter runs them one per frame on the home screen to warm up the phone.
+const BUILD_STEPS := ["_build_ground", "_load_board_model", "_style_slab", "_style_tiles", "_style_bases",
+	"_build_markers", "_build_lane_arrows", "_build_highlights", "_merge_static_board", "_build_containers"]
+
+
+func _load_board_model() -> void:
 	_board_model = ModelLibrary.instantiate_model("board_heist")
 	assert(_board_model != null, "board_heist.glb missing: run tools/blender/generate_heist_assets.py")
 	_board_model.name = "BoardModel"
 	add_child(_board_model)
 
-	_style_slab()
-	_style_tiles()
-	_style_bases()
-	_build_markers()
-	_build_lane_arrows()
-	_build_highlights()
-	_merge_static_board()
 
+func _build_containers() -> void:
 	_pickups_container = Node3D.new()
 	_pickups_container.name = "PickupsContainer"
 	add_child(_pickups_container)
@@ -116,10 +124,11 @@ func _build_ground() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(120.0, 120.0)
 	floor_mi.mesh = pm
-	var shader := Shader.new()
-	shader.code = FLOOR_SHADER
+	if _floor_shader == null:
+		_floor_shader = Shader.new()
+		_floor_shader.code = FLOOR_SHADER
 	var fm := ShaderMaterial.new()
-	fm.shader = shader
+	fm.shader = _floor_shader
 	for pair in [["tile_a", "floor_a"], ["tile_b", "floor_b"], ["line_col", "line"], ["glow_col", "glow"]]:
 		fm.set_shader_parameter(pair[0], Color(String(theme[pair[1]])))
 	floor_mi.material_override = fm
@@ -131,30 +140,35 @@ func _build_ground() -> void:
 	_dressing = Node3D.new()
 	_dressing.name = "FloorDressing"
 	add_child(_dressing)
-	for end in [-1.0, 1.0]:
-		_dress("gold_stack", Vector3(-3.4, 0, 10.4) * Vector3(end, 1, end), 1.15, 0.35)
-		_dress("gadget_crate", Vector3(3.6, 0, 10.2) * Vector3(end, 1, end), 2.6, -0.4)
-		_dress("gold_bag", Vector3(1.7, 0, 10.9) * Vector3(end, 1, end), 2.4, 0.2)
-		_dress("diamond_chest", Vector3(-0.6, 0, 11.2) * Vector3(end, 1, end), 2.2, -0.15)
-		_dress("gold_stack", Vector3(4.2, 0, 13.2) * Vector3(end, 1, end), 1.3, -0.5)
-		_dress("gold_bag", Vector3(-4.3, 0, 13.0) * Vector3(end, 1, end), 2.8, 0.6)
-		for i in range(9):
-			_dress("coin", Vector3(sin(i * 2.3) * 4.4, 0.03, 9.6 + fmod(i * 1.37, 3.4)) * Vector3(end, 1, end), 1.7, i)
 	var loot := MeshInstance3D.new()
-	loot.mesh = MeshMerger.merge_by_material(_dressing)
-	for c in _dressing.get_children():
-		c.queue_free()
+	loot.mesh = MeshMerger.baked("floor_loot", _make_floor_loot)
 	_dressing.add_child(loot)
 
 
-func _dress(model: String, pos: Vector3, scale_f: float, yaw: float) -> void:
+func _make_floor_loot() -> Mesh:
+	var pile := Node3D.new()
+	for end in [-1.0, 1.0]:
+		_dress(pile, "gold_stack", Vector3(-3.4, 0, 10.4) * Vector3(end, 1, end), 1.15, 0.35)
+		_dress(pile, "gadget_crate", Vector3(3.6, 0, 10.2) * Vector3(end, 1, end), 2.6, -0.4)
+		_dress(pile, "gold_bag", Vector3(1.7, 0, 10.9) * Vector3(end, 1, end), 2.4, 0.2)
+		_dress(pile, "diamond_chest", Vector3(-0.6, 0, 11.2) * Vector3(end, 1, end), 2.2, -0.15)
+		_dress(pile, "gold_stack", Vector3(4.2, 0, 13.2) * Vector3(end, 1, end), 1.3, -0.5)
+		_dress(pile, "gold_bag", Vector3(-4.3, 0, 13.0) * Vector3(end, 1, end), 2.8, 0.6)
+		for i in range(9):
+			_dress(pile, "coin", Vector3(sin(i * 2.3) * 4.4, 0.03, 9.6 + fmod(i * 1.37, 3.4)) * Vector3(end, 1, end), 1.7, i)
+	var mesh := MeshMerger.merge_by_material(pile)
+	pile.free()
+	return mesh
+
+
+func _dress(pile: Node3D, model: String, pos: Vector3, scale_f: float, yaw: float) -> void:
 	var n := ModelLibrary.instantiate_model(model)
 	if n == null:
 		return
 	n.position = Vector3(pos.x, FLOOR_Y + pos.y, pos.z)
 	n.scale = Vector3.ONE * scale_f
 	n.rotation.y = yaw
-	_dressing.add_child(n)
+	pile.add_child(n)
 
 
 func _mat(col: Color, rough: float = 0.68, emit: float = 0.0) -> StandardMaterial3D:
@@ -343,7 +357,9 @@ func _merge_static_board() -> void:
 		borders.append(_board_model.find_child("BaseTrim_" + String(graph.get_seat(seat_idx)["key"]), true, false))
 	var board := MeshInstance3D.new()
 	board.name = "StaticBoard"
-	board.mesh = MeshMerger.merge_by_material(_board_model, borders, false)   # its round pads would turn into polygons
+	var key := "board_%s_%s" % [theme["id"], "".join(_active_seats)]
+	board.mesh = MeshMerger.baked(key, func() -> Mesh:
+		return MeshMerger.merge_by_material(_board_model, borders, false))   # its round pads would turn into polygons
 	for node in _board_model.find_children("*", "MeshInstance3D", true, false):
 		if not borders.has(node):
 			(node as MeshInstance3D).mesh = null
@@ -658,6 +674,9 @@ func set_view_yaw(yaw: float) -> void:
 	for c in get_children():
 		if c is Node3D and c.has_meta("face_view"):
 			(c as Node3D).rotation.y = yaw
+	if _closed_signs != null:
+		for piece in _closed_signs.get_children():
+			(piece as Node3D).rotation.y = yaw
 
 
 func show_floor_dressing(on: bool) -> void:
@@ -671,6 +690,34 @@ func set_active_seat(seat_idx: int) -> void:
 ## Lights up the Vault Gate of a crew that is carrying loot it could bank there (-1 = none).
 func set_gate_ready(seat_idx: int) -> void:
 	_gate_ready_seat = seat_idx
+
+
+## Master Heist: a no-entry sign at both ends of every lane this crew can't use.
+func set_closed_lanes(gates: Array[int]) -> void:
+	if gates == _closed_gates:
+		return
+	_closed_gates = gates.duplicate()
+	if _closed_signs != null:
+		_closed_signs.queue_free()
+	_closed_signs = Node3D.new()
+	add_child(_closed_signs)
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.36
+	disc.bottom_radius = 0.36
+	disc.height = 0.05
+	disc.radial_segments = 24
+	var bar := BoxMesh.new()
+	bar.size = Vector3(0.46, 0.07, 0.13)
+	for gate in gates:
+		for tile in graph.get_lane_ends(gate):
+			var at := graph.get_world_pos_3d(tile, TILE_SIZE, TILE_TOP_Y + 0.03)
+			for part in [[disc, Color("#E0243A")], [bar, Color.WHITE]]:
+				var piece := MeshInstance3D.new()
+				piece.mesh = part[0]
+				piece.material_override = _mat(part[1], 0.6, 0.25)
+				piece.position = at
+				piece.rotation.y = view_yaw
+				_closed_signs.add_child(piece)
 
 
 ## Small callouts above highlighted tiles saying what landing there does.

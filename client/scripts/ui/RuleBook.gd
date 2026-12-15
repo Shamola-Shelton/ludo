@@ -11,11 +11,12 @@ static func sections(rules: Dictionary, room_size: int) -> Array:
 	var t := func(text: String, args: Array = []) -> String:
 		var line := String(TranslationServer.translate(text))
 		return line % args if not args.is_empty() else line
-	return [
+	var master := bool(rules.get("master_tour", false))
+	var book := [
 		{"icon": "royal_treasure", "title": "THE GOAL", "lines": [
 			t.call("Bank %d coins first and you win at once.", [int(room["banked_coin_win_target"])]),
 			t.call("You also win if every other crew has lost all its thieves."),
-			t.call("After round %d the crew with the most banked coins wins.", [int(room["max_rounds"])])]},
+			t.call("After round %d the crew with the most banked coins wins.", [int(room["max_rounds"]) + int(rules.get("extra_rounds", 0))])]},
 		{"icon": "avatar_blue", "title": "YOUR TURN", "lines": [
 			t.call("Roll the die and move one thief exactly that far. Green tiles show where you can go."),
 			t.call("A 5 or a 6 brings a thief out of the hideout onto your star."),
@@ -28,10 +29,10 @@ static func sections(rules: Dictionary, room_size: int) -> Array:
 		{"icon": "gold_bag", "title": "LOOT", "lines": [
 			t.call("Gold bag %d, diamond chest %d, crown %d.", [int(value["gold_bag"]), int(value["diamond_chest"]), int(value["royal_treasure"])]),
 			t.call("Stop on loot to take it. Each thief carries %d things.", [int(rules["token_carry_limit"])]),
-			t.call("Pass or reach the hatch in your colour to bank everything that thief carries."),
+			t.call("Pass or reach the hatch in your colour to bank everything that thief carries.") if not master else "",
 			t.call("From round %d, bags and chests pay twice as much when banked.", [int(room["double_loot_round"])]) if int(room["double_loot_round"]) > 0 else ""]},
 		{"icon": "ui_lanes", "title": "LANES AND THE MIDDLE", "lines": [
-			t.call("Any crew can use any lane. You enter at the hatches."),
+			t.call("Any crew can use any lane. You enter at the hatches.") if not master else "",
 			t.call("Stop exactly on the middle to stay there. With steps left over, you leave by another lane of your choice."),
 			t.call("The crown appears in the middle in round %d. Its carrier glows for everyone to see.", [int(room["grand_heist_open_round"])])]},
 		{"icon": "gadget_crate", "title": "GADGETS", "lines": [
@@ -45,6 +46,9 @@ static func sections(rules: Dictionary, room_size: int) -> Array:
 		{"icon": "shield", "title": "SHIELD", "lines": [
 			t.call("Stops one Blaster shot or one Dynamite, then breaks. It doesn't stop a rival from landing on you.")]},
 	]
+	if master:
+		book.push_front({"icon": "ui_lanes", "title": "MASTER HEIST", "lines": Lessons.MASTER_LINES.map(func(line: String) -> String: return t.call(line))})
+	return book
 
 
 ## Fills `list` with one card per topic.

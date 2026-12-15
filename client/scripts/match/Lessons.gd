@@ -15,6 +15,13 @@ const HOME := BoardGraph.HOME_BASE_SPACE
 const OUT := BoardGraph.ELIMINATED_SPACE
 const REWARD := 50
 
+## What makes Master Heist different (menu and rule book).
+const MASTER_LINES := [
+	"Before banking, a thief must cross the middle and pass two other hatches.",
+	"The lanes with a red sign are closed to your crew: your own, and the one opposite.",
+	"Three dots on a thief show how far it is. All green: it may bank at your hatch. Then it starts again.",
+]
+
 const ALL := [
 	{
 		"id": "first", "title": "FIRST HEIST", "icon": "gold_bag",

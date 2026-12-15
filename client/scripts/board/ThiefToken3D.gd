@@ -8,6 +8,7 @@ extends Node3D
 const MODEL_SCALE := 1.3
 ## The camera looks down steeply, so thieves lean back a little to keep their faces visible.
 const LEAN_BACK := deg_to_rad(-27.0)
+const FACE_HEIGHT := 0.85 # in the model's own units
 
 const SEAT_KEYS := ["blue", "green", "yellow", "red"]
 
@@ -30,6 +31,8 @@ var _crown_glow: MeshInstance3D  # gold rays: everyone can see who carries the c
 var _selectable: bool = false
 var _selected: bool = false
 var _pulse_time: float = 0.0
+var _tour_dots: Array[MeshInstance3D] = []
+static var _dot_mats := {}
 
 
 func setup(p_token_id: int, p_seat: int, p_color: Color, p_outfit: String = "") -> void:
@@ -40,7 +43,53 @@ func setup(p_token_id: int, p_seat: int, p_color: Color, p_outfit: String = "") 
 	_build_mesh()
 
 
+static var _shared: Dictionary = {}   # shapes and materials that are the same on all 16 thieves
+
+
+static func _build_shared() -> void:
+	var dome := SphereMesh.new()
+	dome.radius = 0.72
+	dome.height = 1.5
+	dome.radial_segments = 24
+	dome.rings = 12
+	_shared["dome"] = dome
+	var shield := StandardMaterial3D.new()
+	shield.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shield.albedo_color = Color(0.45, 0.92, 1.0, 0.24)
+	shield.emission_enabled = true
+	shield.emission = Color(0.18, 0.82, 1.0)
+	shield.emission_energy_multiplier = 0.35
+	shield.rim_enabled = true
+	shield.rim = 1.0
+	_shared["shield"] = shield
+	var puff := SphereMesh.new()
+	puff.radius = 0.25
+	puff.height = 0.45
+	puff.radial_segments = 20
+	puff.rings = 10
+	_shared["puff"] = puff
+	var smoke := StandardMaterial3D.new()
+	smoke.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smoke.albedo_color = Color(0.74, 0.62, 0.94, 0.64)
+	smoke.roughness = 0.9
+	_shared["smoke"] = smoke
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.43
+	ring.outer_radius = 0.56
+	ring.rings = 40
+	ring.ring_segments = 12
+	_shared["ring"] = ring
+	var gold := StandardMaterial3D.new()
+	gold.albedo_color = Color(1.0, 0.90, 0.28)
+	gold.emission_enabled = true
+	gold.emission = Color(1.0, 0.85, 0.22)
+	gold.emission_energy_multiplier = 2.2
+	_shared["gold"] = gold
+
+
 func _build_mesh() -> void:
+	if _shared.is_empty():
+		_build_shared()
 	_visual_root = Node3D.new()
 	_visual_root.rotation.y = Board3DBuilder.view_yaw
 	add_child(_visual_root)
@@ -53,38 +102,18 @@ func _build_mesh() -> void:
 
 	# Translucent cyan 3D Shield Dome
 	_shield_dome = MeshInstance3D.new()
-	var dome_mesh := SphereMesh.new()
-	dome_mesh.radius = 0.72
-	dome_mesh.height = 1.5
-	dome_mesh.radial_segments = 24
-	dome_mesh.rings = 12
-	_shield_dome.mesh = dome_mesh
-	var shield_mat := StandardMaterial3D.new()
-	shield_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	shield_mat.albedo_color = Color(0.45, 0.92, 1.0, 0.24)
-	shield_mat.emission_enabled = true
-	shield_mat.emission = Color(0.18, 0.82, 1.0)
-	shield_mat.emission_energy_multiplier = 0.35
-	shield_mat.rim_enabled = true
-	shield_mat.rim = 1.0
-	_shield_dome.material_override = shield_mat
+	_shield_dome.mesh = _shared["dome"]
+	_shield_dome.material_override = _shared["shield"]
 	_shield_dome.position = Vector3(0.0, 0.62, 0.0)
 	_shield_dome.visible = false
 	_visual_root.add_child(_shield_dome)
 
 	# Stylised 3D Smoke Bomb Cloud Shroud
 	_smoke_cloud = Node3D.new()
-	var smoke_mat := StandardMaterial3D.new()
-	smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smoke_mat.albedo_color = Color(0.74, 0.62, 0.94, 0.64)
-	smoke_mat.roughness = 0.9
-	var puff_mesh := SphereMesh.new()
-	puff_mesh.radius = 0.25
-	puff_mesh.height = 0.45
 	for ang in [0.0, 1.25, 2.5, 3.75, 5.0]:
 		var puff := MeshInstance3D.new()
-		puff.mesh = puff_mesh
-		puff.material_override = smoke_mat
+		puff.mesh = _shared["puff"]
+		puff.material_override = _shared["smoke"]
 		puff.position = Vector3(cos(ang) * 0.34, 0.28 + sin(ang * 2.0) * 0.06, sin(ang) * 0.34)
 		_smoke_cloud.add_child(puff)
 	_smoke_cloud.visible = false
@@ -119,16 +148,8 @@ func _build_mesh() -> void:
 
 	# Emissive selection ring
 	_select_ring = MeshInstance3D.new()
-	var ring_mesh := TorusMesh.new()
-	ring_mesh.inner_radius = 0.43
-	ring_mesh.outer_radius = 0.56
-	_select_ring.mesh = ring_mesh
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.albedo_color = Color(1.0, 0.90, 0.28)
-	ring_mat.emission_enabled = true
-	ring_mat.emission = Color(1.0, 0.85, 0.22)
-	ring_mat.emission_energy_multiplier = 2.2
-	_select_ring.material_override = ring_mat
+	_select_ring.mesh = _shared["ring"]
+	_select_ring.material_override = _shared["gold"]
 	_select_ring.position = Vector3(0.0, 0.04, 0.0)
 	_select_ring.scale = Vector3(1.0, 0.4, 1.0)
 	_select_ring.visible = false
@@ -180,6 +201,39 @@ func sync_status(carried_loot: Array, is_shielded: bool, is_smoked: bool) -> voi
 			_loot_label.modulate = Color("#FFB020") if has_crown else Color("#FFE27A")
 
 
+## Master Heist: a dot for the middle and two for other crews' hatches, gold when done. All three
+## turn green once the thief may bank. `left` comes from RulesEngine.get_tour_left().
+func show_tour(left: Dictionary, on_street: bool) -> void:
+	if _tour_dots.is_empty():
+		var ball := SphereMesh.new()
+		ball.radius = 0.115
+		ball.height = 0.23
+		ball.radial_segments = 12
+		ball.rings = 6
+		for i in range(3):
+			var dot := MeshInstance3D.new()
+			dot.mesh = ball
+			dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(dot)
+			_tour_dots.append(dot)
+		face_view()
+	var hatches := RulesEngine.TOUR_HATCHES - int(left["hatches"])
+	var done := [hatches >= 1, not bool(left["middle"]), hatches >= 2]
+	var ready := not done.has(false)
+	for i in range(3):
+		_tour_dots[i].visible = on_street
+		_tour_dots[i].material_override = _dot_mat(Color("#35E06A") if ready else (Color("#FFC93C") if done[i] else Color("#1B2036")))
+
+
+static func _dot_mat(col: Color) -> StandardMaterial3D:
+	if not _dot_mats.has(col):
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = col
+		_dot_mats[col] = mat
+	return _dot_mats[col]
+
+
 const RING_GOLD := Color(1.0, 0.85, 0.22)
 
 
@@ -222,11 +276,19 @@ func _process(delta: float) -> void:
 		_visual_root.position.y = lerpf(_visual_root.position.y, 0.0, minf(1.0, delta * 12.0))
 
 
+## Where the face is drawn. The lean moves it well away from the point straight above the feet.
+func face_position() -> Vector3:
+	return _model.to_global(Vector3(0.0, FACE_HEIGHT, 0.0))
+
+
 func face_view() -> void:
 	_visual_root.rotation.y = Board3DBuilder.view_yaw
 	# Loot floats above the hat as seen on screen: up, and away from the viewer.
 	_symbol.position = Vector3(0.0, 0.25, 0.0) + Board3DBuilder._view_down() * 0.42
 	_loot_bubble.position = Vector3(0.0, 1.7, 0.0) - Board3DBuilder._view_down() * 0.42
+	var right := Vector3(cos(Board3DBuilder.view_yaw), 0.0, -sin(Board3DBuilder.view_yaw))
+	for i in range(_tour_dots.size()):
+		_tour_dots[i].position = Vector3(0.0, 0.16, 0.0) + Board3DBuilder._view_down() * 0.46 + right * (float(i) - 1.0) * 0.27
 
 
 func animate_hop_path(points: Array[Vector3], hop_duration: float = 0.12) -> void:

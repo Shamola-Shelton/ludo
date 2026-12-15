@@ -160,7 +160,16 @@ static func choose_move_index(state: MatchState, engine: RulesEngine, rng: Rando
 		if stalk > 0.0 and carried.is_empty() and _enemy_within_steps(state, engine.graph, seat, dest, 5):
 			score += stalk
 
-		if not carried.is_empty():
+		if engine.is_master():
+			# The way home is long and differs per thief, so it is worked out step by step.
+			if String(mv["type"]) == "move":
+				var tour := int(tok["tour"])
+				var before := engine.steps_to_bank(seat, int(tok["space_id"]), String(tok["spoke_dir"]), tour)
+				var after := 0 if bool(mv["crosses_vault_gate"]) else engine.steps_to_bank(seat, dest, String(mv["end_spoke_dir"]), engine._tour_after(tour, mv["path"]))
+				score += float(before - after) * (1.0 if carried.is_empty() else 2.5)
+		if not carried.is_empty() and engine.is_master():
+			pass
+		elif not carried.is_empty():
 			var d_gate := engine.graph.get_graph_distance(dest, vault_gate)
 			score += maxf(0.0, 30.0 - float(d_gate) * 2.5)
 		elif state.grand_heist_state == "active" and not crown_on_vault:
@@ -193,7 +202,7 @@ static func _crown_coverage(state: MatchState, engine: RulesEngine, seat: int, m
 		for r in range(1, 7):
 			if mask & (1 << r):
 				continue
-			for p in engine.graph.compute_legal_paths(sid, r, sdir):
+			for p in engine.get_paths(seat, sid, r, sdir):
 				if int(p["destination"]) == center:
 					mask |= 1 << r
 					break
@@ -213,7 +222,7 @@ static func _threatened_spaces(state: MatchState, engine: RulesEngine, seat: int
 		if int(t["seat"]) == seat or sid < 0:
 			continue
 		for r in range(1, 7):
-			for p in engine.graph.compute_legal_paths(sid, r, String(t.get("spoke_dir", "none"))):
+			for p in engine.get_paths(int(t["seat"]), sid, r, String(t.get("spoke_dir", "none"))):
 				var d := int(p["destination"])
 				if not engine.graph.is_safe_from_capture(d):
 					out[d] = true

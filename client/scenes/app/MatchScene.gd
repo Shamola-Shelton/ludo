@@ -63,13 +63,14 @@ var _human_seats: Array[int] = []
 var _announced_turn := ""
 
 var base_speed := 1.0                 # raised by the automated play test
-var mode := "casual"                  # casual | weekly | tutorial | online
+var mode := "casual"                  # casual | master | weekly | tutorial | online
 var _online := false
 var _tutorial: TutorialDirector = null
 var _looks: Dictionary = {}           # seat -> {"outfit", "dice"}
 var _personas: Dictionary = {}        # bot seat -> BotAI persona id
 var _emotes: EmoteBar
 var _stats := {"banked": 0, "captures": 0, "crowns": 0, "gadgets": 0, "pickups": 0, "won": 0}
+var _closed_for := -1                 # Master Heist: whose closed lanes the board shows
 var _last_record: Dictionary = {}     # the latest action, kept for the results replay
 var _best_bank: Dictionary = {}       # seat -> {"coins", "record"}
 var _replaying := false
@@ -125,6 +126,15 @@ func _ready() -> void:
 		NetClient.emote_received.connect(func(seat: int, id: int) -> void: _emotes.show_emote(seat, id))
 		NetClient.status_changed.connect(_on_net_status)
 		NetClient.match_lost.connect(_on_match_lost)
+	_open_play.call_deferred()
+
+
+## Nobody moves until the loading doors are out of the way.
+func _open_play() -> void:
+	if AppRouter.is_covered():
+		await AppRouter.doors_opened
+		if not is_inside_tree():
+			return
 	if _tutorial != null:
 		add_child(_tutorial)
 		_tutorial.begin()
@@ -189,6 +199,7 @@ func _setup_stage_and_board() -> void:
 	add_child(stage_rig)
 	var tuner := QualityTuner.new()
 	tuner.key_light = stage_rig.get_node("KeyLight")
+	tuner.environment = stage_rig.environment
 	add_child(tuner)
 
 	board_root = Node3D.new()
@@ -528,24 +539,32 @@ func _make_gadget_row(btn_size: Vector2) -> Control:
 
 
 ## Docked 3D die in its own little world. Tapping it rolls, like the ROLL button.
+## The view is drawn exactly like the board (2x smoothing, glow, solid background). Any other
+## setup makes a phone prepare every material of the match a second time.
 func _make_die_view(px: int) -> Control:
+	var tile := PanelContainer.new()
+	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var back := Color("#16204A")
+	var frame := UIStyle.make_panel_style(back, Color("#33437A"), 30, 4, 8, 8, 8)
+	frame.content_margin_bottom = 12
+	tile.add_theme_stylebox_override("panel", frame)
+	px -= 20
 	var dice_box := SubViewportContainer.new()
 	dice_box.custom_minimum_size = Vector2(px, px)
 	dice_box.stretch = true
-	dice_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	dice_box.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			_on_roll_pressed()
 	)
 	var vp := SubViewport.new()
 	vp.own_world_3d = true
-	vp.transparent_bg = true
-	vp.msaa_3d = Viewport.MSAA_4X
+	vp.msaa_3d = Viewport.MSAA_2X
 	vp.size = Vector2i(px, px)
 	dice_box.add_child(vp)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 2.15
+	cam.size = 2.0
 	vp.add_child(cam)
 	cam.look_at_from_position(Vector3(1.5, 4.2, 2.1), Vector3(0, 0.15, 0), Vector3.UP)
 	var light := DirectionalLight3D.new()
@@ -554,7 +573,10 @@ func _make_die_view(px: int) -> Control:
 	vp.add_child(light)
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = back
+	env.glow_enabled = true
+	env.glow_hdr_threshold = 4.0
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#C8D2EA")
 	env.ambient_light_energy = 0.4
@@ -566,7 +588,8 @@ func _make_die_view(px: int) -> Control:
 	vp.add_child(dice_3d)
 	if state.last_dice_roll > 0:
 		dice_3d.show_value(state.last_dice_roll)
-	return dice_box
+	tile.add_child(dice_box)
+	return tile
 
 
 func _make_status_pill() -> void:
@@ -667,6 +690,17 @@ func _screen_dist(screen_pos: Vector2, world_pos: Vector3) -> float:
 	return cam.unproject_position(world_pos).distance_to(screen_pos)
 
 
+## Distance to a thief's whole figure, from feet to face: people tap the face as often as the feet.
+func _thief_dist(screen_pos: Vector2, token_id: int) -> float:
+	var thief: ThiefToken3D = _token_nodes[token_id]
+	var feet := thief.global_position
+	var cam := stage_rig.camera
+	if cam.is_position_behind(feet):
+		return INF
+	return Geometry2D.get_closest_point_to_segment(screen_pos, cam.unproject_position(feet),
+		cam.unproject_position(thief.face_position())).distance_to(screen_pos)
+
+
 func _handle_gadget_tap(screen_pos: Vector2) -> void:
 	var legal_g := engine.get_legal_gadget_actions(state)
 	var best_action: Dictionary = {}
@@ -675,14 +709,21 @@ func _handle_gadget_tap(screen_pos: Vector2) -> void:
 		if String(act["gadget"]) != _armed_gadget:
 			continue
 		var sid := int(act["target_space_id"])
-		var pos := board_3d.get_token_surface_pos(sid, state.get_current_seat(), 0) + Vector3(0, 0.3, 0)
-		var d := _screen_dist(screen_pos, pos)
+		if _tutorial != null and not _tutorial.wants_target(sid):
+			continue
+		var d := INF
+		if act.has("target_token_id"):
+			d = _thief_dist(screen_pos, int(act["target_token_id"]))
+		else:
+			d = _screen_dist(screen_pos, board_3d.get_token_surface_pos(sid, state.get_current_seat(), 0))
+			for t in state.get_tokens_at_space(sid):
+				d = minf(d, _thief_dist(screen_pos, int(t["id"])))
 		if d < best_dist:
 			best_dist = d
 			best_action = act
 	if not best_action.is_empty():
 		_execute_gadget(best_action)
-	else:
+	elif _tutorial == null: # in a lesson a missed tap keeps the gadget ready
 		_armed_gadget = ""
 		_refresh_hud()
 		_update_selection_visuals()
@@ -705,6 +746,8 @@ func _handle_move_tap(screen_pos: Vector2) -> void:
 		if d < best_dist:
 			best_dist = d
 			best_dest = int(mv["destination"])
+	if best_dest == -1:
+		best_dest = _tapped_rival_tile(screen_pos, legal, radius)
 	if best_dest != -1:
 		var variants: Array[int] = []
 		var movers := {}
@@ -726,9 +769,7 @@ func _handle_move_tap(screen_pos: Vector2) -> void:
 		if _tutorial != null and not _tutorial.wants(int(mv["destination"])):
 			continue
 		var tid := int(mv["token_id"])
-		var tok_node: ThiefToken3D = _token_nodes[tid]
-		var d := minf(_screen_dist(screen_pos, tok_node.global_position + Vector3(0, 0.45, 0)),
-			_screen_dist(screen_pos, tok_node.global_position))
+		var d := _thief_dist(screen_pos, tid)
 		if d < closest:
 			closest = d
 			tapped_tid = tid
@@ -745,6 +786,26 @@ func _handle_move_tap(screen_pos: Vector2) -> void:
 			_selected_token_id = tapped_tid
 			_update_selection_visuals()
 			_refresh_hud()
+
+
+## A tap on the figure of a rival that can be caught means its tile, unless one of the player's
+## own movable thieves is closer to the finger.
+func _tapped_rival_tile(screen_pos: Vector2, legal: Array, radius: float) -> int:
+	var tile := -1
+	var closest := radius
+	for mv in legal:
+		closest = minf(closest, _thief_dist(screen_pos, int(mv["token_id"])))
+	for mv in legal:
+		if _selected_token_id != -1 and int(mv["token_id"]) != _selected_token_id:
+			continue
+		for t in state.get_tokens_at_space(int(mv["destination"])):
+			if int(t["seat"]) == state.get_current_seat():
+				continue
+			var d := _thief_dist(screen_pos, int(t["id"]))
+			if d < closest:
+				closest = d
+				tile = int(mv["destination"])
+	return tile
 
 
 func _on_roll_pressed() -> void:
@@ -1324,6 +1385,8 @@ func _sync_board_and_tokens_instant() -> void:
 			tok_node.visible = false
 			continue
 		tok_node.visible = true
+		if engine.is_master():
+			tok_node.show_tour(engine.get_tour_left(t), sid >= 0)
 		tok_node.sync_status(t["carried_loot"], bool(t["shielded"]), bool(t["smoked_until_owner_turn"]))
 		if sid == BoardGraph.HOME_BASE_SPACE:
 			tok_node.position = board_3d.get_token_surface_pos(sid, int(t["seat"]), int(t["slot"]))
@@ -1417,6 +1480,8 @@ func _describe_landing(mv: Dictionary) -> Dictionary:
 	var banks := bool(mv["crosses_vault_gate"]) and not carried.is_empty()
 	if banks:
 		return {"text": tr("BANK") + " +%d" % engine.get_bank_value(state, carried), "color": Color("#7CFF9B")}
+	if not carried.is_empty() and (mv["path"] as Array).has(int(engine.graph.get_seat(int(tok["seat"]))["vault_gate_tile"])):
+		return {"text": tr("TOO EARLY"), "color": Color("#FF9A3D")}   # Master Heist: no banking yet
 	if not (mv["would_capture"] as Array).is_empty():
 		return {"text": tr("CATCH!"), "color": Color("#FF7A6B")}
 	if state.has_dynamite_at(dest) and not bool(tok["shielded"]):
@@ -1437,6 +1502,21 @@ func _carried_value(seat: int) -> int:
 		for it in t["carried_loot"]:
 			total += engine.get_treasure_value(String(it))
 	return total
+
+
+## True when a thief of this crew could bank what it carries at its hatch.
+func _can_bank_now(seat: int) -> bool:
+	return (state.players[seat]["tokens"] as Array).any(func(t: Dictionary) -> bool:
+		return not (t["carried_loot"] as Array).is_empty() and engine.can_bank(t))
+
+
+## Master Heist: what the chosen thief still has to do before it may bank.
+func _tour_hint(token_id: int) -> String:
+	var left := engine.get_tour_left(state.tokens_by_id[token_id])
+	var hatches := int(left["hatches"])
+	if bool(left["middle"]):
+		return tr("Before banking: the middle, and hatches to pass: %d") % hatches if hatches > 0 else tr("Before banking: cross the middle")
+	return tr("Before banking: hatches to pass: %d") % hatches if hatches > 0 else tr("This thief may bank at your hatch!")
 
 
 func _refresh_hud() -> void:
@@ -1468,7 +1548,10 @@ func _refresh_hud() -> void:
 		})
 
 	board_3d.set_active_seat(-1 if state.phase == MatchState.TurnPhase.MATCH_OVER else cur_seat)
-	board_3d.set_gate_ready(cur_seat if _carried_value(cur_seat) > 0 else -1)
+	board_3d.set_gate_ready(cur_seat if _can_bank_now(cur_seat) else -1)
+	if engine.is_master() and (_my_turn() or _closed_for == -1):
+		_closed_for = cur_seat if _my_turn() or _human_seats.is_empty() else _human_seats[0]
+		board_3d.set_closed_lanes(engine.get_closed_gates(_closed_for))
 
 	var cur_p: Dictionary = state.players[cur_seat]
 	var watching := not _my_turn()
@@ -1516,7 +1599,10 @@ func _refresh_hud() -> void:
 			_announced_turn = turn_key
 			AudioManager.play_your_turn()
 	elif state.phase == MatchState.TurnPhase.AWAITING_MOVE:
-		_set_status("Tap a glowing tile" if _selected_token_id != -1 else "Choose a thief to move")
+		if engine.is_master() and _selected_token_id != -1 and int(state.tokens_by_id[_selected_token_id]["space_id"]) >= 0:
+			_set_status(_tour_hint(_selected_token_id))
+		else:
+			_set_status("Tap a glowing tile" if _selected_token_id != -1 else "Choose a thief to move")
 		_roll_btn.text = tr("MOVE %d") % state.last_dice_roll
 		_roll_btn.disabled = true
 
@@ -1662,7 +1748,7 @@ func _show_match_over(ev: Dictionary) -> void:
 		if _online:
 			AppRouter.go_to_online()
 		else:
-			get_tree().reload_current_scene()
+			AppRouter.play_again()
 	)
 	vb.add_child(replay_btn)
 

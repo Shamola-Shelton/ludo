@@ -17,6 +17,9 @@ var left_handed: bool = false
 var reduced_motion: bool = false       # no camera moves, shake or slow motion
 var language: String = ""              # empty = follow the device
 
+var home_quality: int = 1 if OS.has_feature("mobile") else 0   # see MenuHero3D
+var home_mode: String = "royale"       # what PLAY starts, see MainMenu.MODES
+
 var graphics: String = "auto"          # auto / high / low, see QualityTuner
 var auto_quality: int = 0              # step that "auto" settled on
 
@@ -30,7 +33,7 @@ signal settings_changed
 
 const _SECTIONS := {
 	"audio": ["sfx_enabled", "music_enabled", "sfx_volume", "music_volume"],
-	"gameplay": ["vibration_enabled", "bot_turn_delay", "bot_skill", "graphics", "auto_quality", "language", "server_url"],
+	"gameplay": ["vibration_enabled", "bot_turn_delay", "bot_skill", "home_mode", "home_quality", "graphics", "auto_quality", "language", "server_url"],
 	"access": ["crew_symbols", "large_text", "left_handed", "reduced_motion"],
 	"privacy": ["share_diagnostics", "consent_asked", "news", "update_seen"],
 }

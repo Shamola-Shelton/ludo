@@ -38,19 +38,26 @@ static func create(crew_key: String, outfit: String = "") -> ThiefModel:
 func _build(crew_key: String) -> void:
 	_crew = crew_key
 	if not _meshes.has(crew_key):
-		var src := ModelLibrary.instantiate_model("thief_" + crew_key)
+		var whole: Array[Node3D] = []   # the Blender model, only opened when a part wasn't baked
+		var source := func() -> Node3D:
+			if whole.is_empty():
+				whole.append(ModelLibrary.instantiate_model("thief_" + crew_key))
+			return whole[0]
 		var limb_parts := []
 		var set_of := {}
 		for limb in LIMBS:
 			limb_parts.append_array(LIMBS[limb]["parts"])
 		for limb in LIMBS:
 			var parts: Array = LIMBS[limb]["parts"]
-			set_of[limb] = MeshMerger.merge(src, func(n: String) -> bool: return parts.has(n), LIMBS[limb]["pivot"])
+			set_of[limb] = MeshMerger.baked("thief_%s_%s" % [crew_key, limb], func() -> Mesh:
+				return MeshMerger.merge(source.call(), func(n: String) -> bool: return parts.has(n), LIMBS[limb]["pivot"]))
 		for look in ["Body", "BodyNoPom", "BodyNoBeanie"]:
 			var off: Array = {"Body": [], "BodyNoPom": ["Pom"], "BodyNoBeanie": BEANIE}[look]
-			set_of[look] = MeshMerger.merge(src, func(n: String) -> bool: return not limb_parts.has(n) and not off.has(n))
+			set_of[look] = MeshMerger.baked("thief_%s_%s" % [crew_key, look], func() -> Mesh:
+				return MeshMerger.merge(source.call(), func(n: String) -> bool: return not limb_parts.has(n) and not off.has(n)))
 		_meshes[crew_key] = set_of
-		src.free()
+		for src in whole:
+			src.free()
 	var meshes: Dictionary = _meshes[crew_key]
 	_body = MeshInstance3D.new()
 	_body.mesh = meshes["Body"]

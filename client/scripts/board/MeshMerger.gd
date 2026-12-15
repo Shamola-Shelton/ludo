@@ -4,16 +4,57 @@ extends RefCounted
 ## Bakes many small meshes of an imported model into one mesh with vertex colours, so a thief
 ## costs 5 draw calls instead of 31. That matters on low-end phones.
 
+const PLAIN := "MergedPaint"
+
+const BAKED := "res://assets/models/baked/%s.res"
+
+static var bake_dir := ""   # set by tools/bake_meshes.gd: everything built is written there
 static var _material: StandardMaterial3D = null
+static var _ready_made: Dictionary = {}   # key -> Mesh
+
+
+## A merged mesh by name. Merging reads every part back from the graphics chip, which took
+## seconds of a match's loading time, so tools/bake_meshes.gd does it once for the whole game.
+## `build` is only called when a mesh wasn't baked.
+static func baked(key: String, build: Callable) -> Mesh:
+	if _ready_made.has(key):
+		return _ready_made[key]
+	var mesh: Mesh = null
+	if bake_dir.is_empty() and ResourceLoader.exists(BAKED % key):
+		mesh = load(BAKED % key)
+		for s in range(mesh.get_surface_count()):   # back to the one shared material
+			var mat := mesh.surface_get_material(s)
+			if mat != null and mat.resource_name == PLAIN:
+				mesh.surface_set_material(s, material())
+	else:
+		mesh = build.call()
+		if not bake_dir.is_empty():
+			ResourceSaver.save(mesh, "%s/%s.res" % [bake_dir, key], ResourceSaver.FLAG_COMPRESS)
+	_ready_made[key] = mesh
+	return mesh
 
 
 static func material() -> StandardMaterial3D:
 	if _material == null:
 		_material = StandardMaterial3D.new()
+		_material.resource_name = PLAIN
 		_material.vertex_color_use_as_albedo = true
 		_material.vertex_color_is_srgb = true
 		_material.roughness = 0.62
 	return _material
+
+
+## Changes whenever a model, a colour or the merging itself changes. The bake keeps it in
+## baked/source.txt and the tests compare, so an old bake can't slip into a release.
+static func source_hash() -> String:
+	var files: Array[String] = ["res://data/cosmetics.json", "res://scripts/board/MeshMerger.gd", "res://scripts/board/Board3DBuilder.gd", "res://scripts/ui/MenuHero3D.gd"]
+	for f in DirAccess.get_files_at("res://assets/models"):
+		if f.ends_with(".glb"):
+			files.append("res://assets/models/" + f)
+	var all := ""
+	for f in files:
+		all += FileAccess.get_file_as_string(f).replace("\r", "").sha256_text() if not f.ends_with(".glb") else FileAccess.get_sha256(f)
+	return all.sha256_text()
 
 
 ## Merges the parts of `root` accepted by `wanted(node_name)`, moved so `pivot` is the origin.

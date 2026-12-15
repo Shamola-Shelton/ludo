@@ -121,6 +121,70 @@ static func style_button(btn: Button, accent: Color = GOLD, dark_text: bool = fa
 	btn.add_theme_constant_override("outline_size", 3 if dark_text else 7)
 
 
+const GLOSS_SHADER := """
+shader_type canvas_item;
+uniform vec2 size = vec2(100.0);
+uniform float radius = 30.0;
+uniform float sweep = 1.0;
+void fragment() {
+	vec2 p = UV * size;
+	vec2 half_size = vec2(size.x * 0.5 - 7.0, size.y * 0.5 - 11.0);
+	vec2 q = abs(p - vec2(size.x * 0.5, size.y * 0.5 - 2.0)) - half_size + radius;
+	float edge = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+	float inside = 1.0 - smoothstep(-1.5, 0.5, edge);
+	float y = p.y / size.y;
+	float light = 0.34 * (1.0 - smoothstep(0.05, 0.52, y));
+	float shade = 0.16 * smoothstep(0.55, 1.0, y);
+	float at = mod(TIME * 0.28, 1.0) * 3.4 - 0.6;                 // crosses, then rests
+	float band = 1.0 - smoothstep(0.0, 0.07, abs(UV.x + UV.y * 0.16 - at));
+	float white = light + band * 0.4 * sweep;
+	COLOR = vec4(vec3(step(0.001, white)), max(white, shade) * inside);
+}
+"""
+
+const LOGO_SHADER := """
+shader_type canvas_item;
+uniform float height = 200.0;
+varying float y;
+void vertex() { y = VERTEX.y / height; }
+void fragment() {
+	// Only the bright letter faces; their dark outline and shadow stay as they are.
+	if (COLOR.r > 0.8) {
+		vec3 c = mix(vec3(1.0, 0.95, 0.62), vec3(1.0, 0.76, 0.16), smoothstep(0.28, 0.5, y));
+		COLOR.rgb = mix(c, vec3(0.98, 0.52, 0.06), smoothstep(0.5, 0.8, y));
+	}
+}
+"""
+
+static var _gloss: Shader = null
+
+
+## Lit from above, with a glint that passes now and then (`sweep`).
+static func add_gloss(btn: Control, radius: float, sweep: bool = false) -> void:
+	if _gloss == null:
+		_gloss = Shader.new()
+		_gloss.code = GLOSS_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = _gloss
+	m.set_shader_parameter("radius", radius)
+	m.set_shader_parameter("sweep", 1.0 if sweep and not SettingsStore.reduced_motion else 0.0)
+	var rect := ColorRect.new()
+	rect.material = m
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rect.resized.connect(func() -> void: m.set_shader_parameter("size", rect.size))
+	btn.add_child(rect)
+
+
+## The button gives way under the finger.
+static func add_press(btn: Button) -> void:
+	btn.resized.connect(func() -> void: btn.pivot_offset = btn.size * 0.5)
+	var to := func(s: float, time: float) -> void:
+		btn.create_tween().tween_property(btn, "scale", Vector2.ONE * s, time).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	btn.button_down.connect(to.bind(0.96, 0.06))
+	btn.button_up.connect(to.bind(1.0, 0.18))
+
+
 static func make_ribbon(text: String = "", font_size: int = 40) -> Control:
 	## Gold ribbon banner with folded tails (art-reference title banner).
 	var wrap := MarginContainer.new()

@@ -6,6 +6,7 @@ const SEAT_KEYS: Array[String] = ["blue", "green", "yellow", "red"]
 const MAX_WIDTH := 1500.0
 
 var _room_size: int = 4
+var _master := false
 var _seat_is_human: Dictionary = {0: true, 1: false, 2: true, 3: false}
 var _engine: RulesEngine
 
@@ -13,6 +14,7 @@ var _engine: RulesEngine
 func _ready() -> void:
 	_engine = RulesEngine.create_default(1)
 	_room_size = int(AppRouter.match_config.get("room_size", 4))
+	_master = String(AppRouter.match_config.get("mode", "")) == "master"
 	AudioManager.play_music("menu")
 	DisplayManager.layout_changed.connect(func(_l: bool) -> void: _rebuild.call_deferred())
 	_rebuild()
@@ -62,10 +64,17 @@ func _rebuild() -> void:
 	vb.add_child(formats)
 	formats.add_child(_format_button(4, "BATTLE ROYALE"))
 	formats.add_child(_format_button(2, "HEIST DUEL"))
+	var rules := HBoxContainer.new()
+	rules.add_theme_constant_override("separation", 18)
+	vb.add_child(rules)
+	rules.add_child(_rules_button(false, "NORMAL RULES"))
+	rules.add_child(_rules_button(true, "MASTER HEIST"))
 
 	var cfg: Dictionary = _engine.ruleset["room_configs"][str(_room_size)]
 	var summary := Label.new()
-	summary.text = tr("First crew to bank %d coins wins, or the richest after %d rounds.\nTap a crew to switch between player and bot.") % [int(cfg["banked_coin_win_target"]), int(cfg["max_rounds"])]
+	summary.text = tr("First crew to bank %d coins wins, or the richest after %d rounds.\nTap a crew to switch between player and bot.") % [int(cfg["banked_coin_win_target"]), int(cfg["max_rounds"]) + (int(RulesEngine.MASTER["rules"]["extra_rounds"]) if _master else 0)]
+	if _master:
+		summary.text += "\n" + tr("Before banking, a thief must cross the middle and pass two other hatches.")
 	summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UIStyle.style_body(summary, 32, Color("#CBD6F5"))
@@ -94,7 +103,7 @@ func _rebuild() -> void:
 		for s in _active_seats():
 			if bool(_seat_is_human[s]):
 				humans.append(s)
-		AppRouter.start_match(_room_size, humans)
+		AppRouter.start_match(_room_size, humans, 0, _master)
 	)
 	vb.add_child(start)
 
@@ -122,6 +131,21 @@ func _format_button(room_size: int, text: String) -> Button:
 	return b
 
 
+func _rules_button(master: bool, text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 92)
+	b.add_theme_font_size_override("font_size", 34)
+	UIStyle.style_button(b, UIStyle.EMERALD if master == _master else Color("#2A3766"), false, 24)
+	b.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_master = master
+		_rebuild.call_deferred()
+	)
+	return b
+
+
 func _seat_card(seat: int, player_no: int, wide: bool) -> Button:
 	var human := bool(_seat_is_human[seat])
 	var col := Color(String(_engine.graph.get_seat(seat)["color_hex"]))
@@ -142,7 +166,7 @@ func _seat_card(seat: int, player_no: int, wide: bool) -> Button:
 	box.offset_bottom = -10
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(box)
-	var px := 170.0 if wide else 240.0
+	var px := 112.0 if wide else 240.0
 	var av := Icons.make_rect("avatar_" + SEAT_KEYS[seat], Vector2(px, px))
 	av.modulate = Color.WHITE if human else Color(0.7, 0.7, 0.78)
 	box.add_child(av)

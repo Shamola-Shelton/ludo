@@ -6,6 +6,14 @@ extends RefCounted
 ## (Blaster, Dynamite, Smoke Bomb with capture+target immunity, Shield), Grand Heist,
 ## anti-turtling upkeep, banked-coin instant win, survival win, and round-cap tie-breakers.
 
+## Master Heist, for override_rules(). Before a thief can bank it must go through the middle and
+## pass two hatches of other crews, counted since it came out or last banked. Its own lane and the
+## one opposite are closed to it. The token's `tour` holds what it has done: bits 0-3 the hatches
+## by seat, bit 4 the middle.
+const MASTER := {"rules": {"master_tour": true, "extra_rounds": 8}}
+const TOUR_MIDDLE := 16
+const TOUR_HATCHES := 2
+
 var graph: BoardGraph
 var ruleset: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
@@ -37,6 +45,8 @@ func override_rules(overrides: Dictionary) -> void:
 	if overrides.is_empty():
 		return
 	ruleset = ruleset.duplicate(true)
+	_barred_lanes.clear()
+	_homes.clear()
 	ruleset.merge(overrides.get("rules", {}), true)
 	for size in ruleset["room_configs"].keys():
 		(ruleset["room_configs"][size] as Dictionary).merge(overrides.get("room", {}), true)
@@ -49,7 +59,7 @@ func create_match(room_size: int, human_seats: Array[int]) -> MatchState:
 	state.ruleset_version = String(ruleset.get("ruleset_version", "1.6.0"))
 	state.mode_id = String(room_cfg.get("mode_id", "heist_battle_royale_4p"))
 	state.room_size = room_size
-	state.max_rounds = int(room_cfg.get("max_rounds", 18))
+	state.max_rounds = int(room_cfg.get("max_rounds", 18)) + int(ruleset.get("extra_rounds", 0))
 	state.banked_coin_win_target = int(room_cfg.get("banked_coin_win_target", 140))
 
 	for s in room_cfg["active_seats"]:
@@ -75,6 +85,8 @@ func create_match(room_size: int, human_seats: Array[int]) -> MatchState:
 				"shielded": false,
 				"smoked_until_owner_turn": false,
 			}
+			if is_master():
+				tok["tour"] = 0
 			next_token_id += 1
 			token_list.append(tok)
 			state.tokens_by_id[int(tok["id"])] = tok
@@ -102,6 +114,108 @@ func create_match(room_size: int, human_seats: Array[int]) -> MatchState:
 			(state.players[seat]["gadgets"] as Array).append(String(pool[_rng.randi_range(0, pool.size() - 1)]))
 	_spawn_board_pickups(state)
 	return state
+
+
+# ------------------------------------------------------------------------------
+# Master Heist
+# ------------------------------------------------------------------------------
+
+var _barred_lanes: Dictionary = {}   # seat -> lane tiles closed to it
+var _homes: Dictionary = {}          # steps_to_bank() answers
+
+
+func is_master() -> bool:
+	return bool(ruleset.get("master_tour", false))
+
+
+## Hatches whose lanes this crew can't use.
+func get_closed_gates(seat: int) -> Array[int]:
+	var gates: Array[int] = []
+	if is_master():
+		for s in [seat, (seat + 2) % 4]:
+			gates.append(int(graph.get_seat(s)["vault_gate_tile"]))
+	return gates
+
+
+func _barred_for(seat: int) -> Dictionary:
+	if not _barred_lanes.has(seat):
+		var tiles := {}
+		for gate in get_closed_gates(seat):
+			for tile in graph.get_lane_ends(gate):
+				tiles[tile] = true
+		_barred_lanes[seat] = tiles
+	return _barred_lanes[seat]
+
+
+## Where a thief of this crew can go with this many steps.
+func get_paths(seat: int, space_id: int, steps: int, spoke_dir: String) -> Array[Dictionary]:
+	return graph.compute_legal_paths(space_id, steps, spoke_dir, _barred_for(seat))
+
+
+func _tour_after(tour: int, path: Array) -> int:
+	for sid in path:
+		if int(sid) == graph.center_space_id:
+			tour |= TOUR_MIDDLE
+		for s in range(4):
+			if int(graph.get_seat(s)["vault_gate_tile"]) == int(sid):
+				tour |= 1 << s
+	return tour
+
+
+func _tour_done(seat: int, tour: int) -> bool:
+	return not is_master() or (tour & TOUR_MIDDLE != 0 and _hatches_passed(seat, tour) >= TOUR_HATCHES)
+
+
+static func _hatches_passed(seat: int, tour: int) -> int:
+	var n := 0
+	for s in range(4):
+		if s != seat and tour & (1 << s) != 0:
+			n += 1
+	return n
+
+
+## What a thief still has to do before it can bank: {"middle": bool, "hatches": int}
+func get_tour_left(token: Dictionary) -> Dictionary:
+	if not is_master():
+		return {"middle": false, "hatches": 0}
+	var tour := int(token.get("tour", 0))
+	return {"middle": tour & TOUR_MIDDLE == 0, "hatches": maxi(0, TOUR_HATCHES - _hatches_passed(int(token["seat"]), tour))}
+
+
+func can_bank(token: Dictionary) -> bool:
+	return _tour_done(int(token["seat"]), int(token.get("tour", 0)))
+
+
+func _banks_on(token: Dictionary, path: Array) -> bool:
+	var at := path.find(int(graph.get_seat(int(token["seat"]))["vault_gate_tile"]))
+	return at != -1 and _tour_done(int(token["seat"]), _tour_after(int(token.get("tour", 0)), path.slice(0, at)))
+
+
+## Fewest steps until a thief here could bank. For the bots, in Master Heist only.
+func steps_to_bank(seat: int, space_id: int, spoke_dir: String, tour: int) -> int:
+	var start := [space_id, spoke_dir, tour]
+	var key := "%d/%d/%s/%d" % [seat, space_id, spoke_dir, tour]
+	if _homes.has(key):
+		return _homes[key]
+	var gate := int(graph.get_seat(seat)["vault_gate_tile"])
+	var seen := {start: true}
+	var edge := [start]
+	var n := 0
+	while not edge.is_empty() and n < 59:
+		n += 1
+		var next := []
+		for at in edge:
+			for p in get_paths(seat, at[0], 1, at[1]):
+				if int(p["destination"]) == gate and _tour_done(seat, at[2]):
+					_homes[key] = n
+					return n
+				var to := [int(p["destination"]), String(p["end_spoke_dir"]), _tour_after(at[2], p["path"])]
+				if not seen.has(to):
+					seen[to] = true
+					next.append(to)
+		edge = next
+	_homes[key] = 60
+	return 60
 
 
 func get_treasure_value(kind: String) -> int:
@@ -199,7 +313,6 @@ func get_legal_moves(state: MatchState) -> Array[Dictionary]:
 
 	var seat_meta := graph.get_seat(seat)
 	var deploy_tile := int(seat_meta["deploy_tile"])
-	var vault_gate := int(seat_meta["vault_gate_tile"])
 
 	var p: Dictionary = state.players[seat]
 	for t in p["tokens"]:
@@ -223,7 +336,7 @@ func get_legal_moves(state: MatchState) -> Array[Dictionary]:
 				})
 		else:
 			var sdir := String(t.get("spoke_dir", "none"))
-			var paths := graph.compute_legal_paths(space_id, roll, sdir)
+			var paths := get_paths(seat, space_id, roll, sdir)
 			for pinfo in paths:
 				var path_arr: Array = pinfo["path"]
 				var dest := int(pinfo["destination"])
@@ -236,7 +349,7 @@ func get_legal_moves(state: MatchState) -> Array[Dictionary]:
 					"branch_label": String(pinfo["branch_label"]),
 					"end_spoke_dir": String(pinfo.get("end_spoke_dir", "none")),
 					"would_capture": captures,
-					"crosses_vault_gate": path_arr.has(vault_gate),
+					"crosses_vault_gate": _banks_on(t, path_arr),
 				})
 	return moves
 
@@ -291,7 +404,10 @@ func apply_move(state: MatchState, move_index: int) -> Array[Dictionary]:
 		})
 
 	# 1. Vault Gate Auto-Banking (when crossing or landing on own Vault Gate)
-	if path.has(vault_gate) and not (token["carried_loot"] as Array).is_empty():
+	var banks := _banks_on(token, path)
+	if is_master():
+		token["tour"] = 0 if banks or String(chosen["type"]) == "deploy" else _tour_after(int(token["tour"]), path)
+	if banks and not (token["carried_loot"] as Array).is_empty():
 		var banked_items: Array = (token["carried_loot"] as Array).duplicate()
 		var banked_value := get_bank_value(state, banked_items)
 		var face_value := 0

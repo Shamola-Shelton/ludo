@@ -222,7 +222,22 @@ in order:
 
 Eliminated crews **are** ranked at the round cap, using the coins they had banked.
 
-## 12. Fairness and online play
+## 12. Master Heist (bots and one device)
+
+A harder mode with every rule above, plus:
+- **The tour.** A thief banks at its own hatch only after it has gone through the Royal Vault and passed
+  at least **two** other hatches, counted since it came out or last banked. Passing through is enough.
+  Sealed crews' hatches count in a duel. Passing its own hatch too early banks nothing, and the loot
+  stays in hand. The shortest way from star to bank is 24 steps instead of 15.
+- **Closed lanes.** A crew can't use its own lane or the one opposite, in either direction. The board
+  shows no-entry signs there for the crew at the controls.
+- **8 more rounds**: 24 (1v1) and 26 (4P). Targets, crown and double loot are unchanged.
+
+It is `RulesEngine.MASTER`, switched on with `override_rules()`. The server doesn't offer it; `npm run
+parity` on a recording made with `master` checks it against the version that was simulated
+([BALANCE.md](BALANCE.md)).
+
+## 13. Fairness and online play
 
 - All seats start in equivalent conditions: rotational symmetry and equal routes to each
   crew's own gate are tested. Moving first is still worth a little (54% in 1v1 bot matches),
@@ -239,7 +254,7 @@ Each week one entry of `client/data/weekly_heists.json` changes a rule or two fo
 separate Weekly Heist mode: for example double loot all match, four items per thief, or a
 crown that comes back after being banked. Everything else in this document still applies.
 
-## 13. Decisions made in the rules lock
+## 14. Decisions made in the rules lock
 
 | Question | Decision |
 |---|---|

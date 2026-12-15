@@ -55,6 +55,31 @@ and 500 against a beginner for the skill column (±4 points). Same dice for ever
 Target 100 is the best single change. It makes the crown (100) an outright win in a duel. A cheaper
 crown makes duels run out of rounds far more often, and nothing tested makes the lead change more.
 
+### Routes and the way home (ruleset 1.6.0; "Full tour, 8 more rounds" became Master Heist)
+
+`node tools/skill_sim.mjs 0.5 routes`: per version 1,000 even duels (±3 points), 500 even 4-player
+matches (±4) and 500 of each against beginners (±4). The rules are explained in
+`server/cloudflare/tools/route_rules.mjs`. All rows use bots that plan the real way home, so the first
+row differs a little from the tables above.
+
+| Version | Round cap 1v1 / 4P | Rounds 1v1 / 4P | Halfway leader loses 1v1 / 4P | Lead changes 1v1 / 4P | Crown changes hands 1v1 / 4P | Normal beats beginner 1v1 / three in 4P |
+|---|---|---|---|---|---|---|
+| Current (1.6.0) | 8% / 24% | 10.3 / 14.5 | 45% / 48% | 0.3 / 1.2 | 30% / 44% | 65% / 42% |
+| Crown run | 50% / 37% | 14.6 / 16.1 | 31% / 61% | 0.3 / 1.4 | 55% / 67% | 66% / 39% |
+| Crown run, crown 2 rounds earlier | 48% / 37% | 14.2 / 15.9 | 35% / 58% | 0.3 / 1.3 | 59% / 80% | 63% / 40% |
+| Crown run, 4 more rounds | 23% / 14% | 16.1 / 17.2 | 40% / 62% | 0.4 / 1.6 | 59% / 69% | 70% / 40% |
+| Moving gates | 30% / 37% | 12.9 / 16.0 | 42% / 62% | 0.2 / 1.0 | 29% / 36% | 65% / 40% |
+| Crown run and moving gates | 67% / 54% | 15.1 / 17.0 | 27% / 62% | 0.1 / 1.0 | 36% / 47% | 59% / 40% |
+| Full tour | 34% / 52% | 13.9 / 16.8 | 36% / 65% | 0.1 / 0.8 | 59% / 61% | 68% / 50% |
+| **Full tour, 8 more rounds** | **5% / 10%** | 15.3 / 19.2 | 41% / 55% | 0.2 / 1.1 | 61% / 63% | **74% / 53%** |
+
+- The full tour (cross the middle and pass two other hatches before banking, two lanes per crew) with 8
+  more rounds rewards skill the most and turns the crown into a chase. Matches get about 50% (1v1) and
+  30% (4P) longer, and the lead still changes no more often.
+- Not tested: the current rules with 8 more rounds, so part of the skill gain may come from length.
+- Crown run helps 4-player matches with 4 more rounds, but in duels too many run out of rounds.
+- Moving gates improved nothing except 4-player comebacks.
+
 ## Simpler middle, crown never doubled (ruleset 1.5.0)
 
 4P candidates, 300 matches each with the same seeds:

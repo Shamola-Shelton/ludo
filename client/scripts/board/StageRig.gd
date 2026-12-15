@@ -13,6 +13,7 @@ const PITCH_STEEPEST := 67.0
 const PITCH_SHALLOWEST := 54.0
 
 var camera: Camera3D
+var environment: Environment
 var _pivot: Node3D
 var _home := Vector3.ZERO        # framed camera position
 var _focus_tween: Tween
@@ -59,6 +60,7 @@ func _setup_environment() -> void:
 	env.adjustment_saturation = 1.08
 	env.adjustment_contrast = 1.03
 	env_node.environment = env
+	environment = env
 
 
 func _setup_lights() -> void:

@@ -11,7 +11,7 @@ func _init() -> void:
 
 func _run() -> void:
 	var vp := SubViewport.new()
-	vp.size = Vector2i(1440, 1200)
+	vp.size = Vector2i(1080, 1776)   # the scene area of a tall phone
 	vp.own_world_3d = true
 	vp.msaa_3d = Viewport.MSAA_4X
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS

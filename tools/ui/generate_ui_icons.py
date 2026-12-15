@@ -101,6 +101,60 @@ def help_mark():
     save(im, "ui_help")
 
 
+def bag():
+    im, d = canvas()
+    d.arc([166, 50, 346, 260], 180, 360, fill=WHITE, width=40)
+    d.rounded_rectangle([76, 160, 436, 456], 56, fill=WHITE)
+    d.arc([176, 170, 336, 330], 10, 170, fill=CLEAR, width=34)
+    save(im, "ui_shop")
+
+
+def globe():
+    im, d = canvas()
+    d.ellipse([52, 52, 460, 460], outline=WHITE, width=38)
+    d.ellipse([160, 52, 352, 460], outline=WHITE, width=34)
+    d.line([(60, 256), (452, 256)], fill=WHITE, width=34)
+    d.line([(96, 154), (416, 154)], fill=WHITE, width=28)
+    d.line([(96, 358), (416, 358)], fill=WHITE, width=28)
+    save(im, "ui_globe")
+
+
+def cap():
+    """Graduation cap: Thief School."""
+    im, d = canvas()
+    d.polygon([(256, 84), (490, 196), (256, 308), (22, 196)], fill=WHITE)
+    d.polygon([(116, 268), (256, 336), (396, 268), (396, 370), (340, 412), (256, 428), (172, 412), (116, 370)], fill=WHITE)
+    line(d, [(448, 210), (448, 366)], 26)
+    d.ellipse([420, 350, 476, 420], fill=WHITE)
+    save(im, "ui_school")
+
+
+def target():
+    im, d = canvas()
+    d.ellipse([56, 56, 456, 456], outline=WHITE, width=46)
+    d.ellipse([148, 148, 364, 364], outline=WHITE, width=44)
+    d.ellipse([214, 214, 298, 298], fill=WHITE)
+    save(im, "ui_missions")
+
+
+def people():
+    im, d = canvas()
+    for x, y, k in ((356, 160, 0.82), (190, 170, 1.0)):
+        r = 78 * k
+        if k == 1.0:   # a gap around the one in front
+            d.ellipse([x - r - 26, y - r - 26, x + r + 26, y + r + 26], fill=CLEAR)
+            d.rounded_rectangle([x - 162, y + 74, x + 162, 512], 130, fill=CLEAR)
+        d.ellipse([x - r, y - r, x + r, y + r], fill=WHITE)
+        d.pieslice([x - 136 * k, y + 102 * k, x + 136 * k, y + 420 * k], 180, 360, fill=WHITE)
+    save(im, "ui_people")
+
+
+def more():
+    im, d = canvas()
+    line(d, [(120, 190), (256, 326), (392, 190)], 62)
+    save(im, "ui_down")
+
+
 def crew_symbol(name, shape):
     """White shape with a dark edge: tells crews apart without colour."""
     im, d = canvas()
@@ -131,5 +185,11 @@ if __name__ == "__main__":
     emote()
     lanes()
     help_mark()
+    bag()
+    globe()
+    cap()
+    target()
+    people()
+    more()
     for crew, shape in (("blue", "circle"), ("green", "triangle"), ("yellow", "square"), ("red", "cross")):
         crew_symbol(crew, shape)

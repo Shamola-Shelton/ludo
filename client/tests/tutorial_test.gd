@@ -25,6 +25,7 @@ func _run() -> void:
 	var routes := {
 		"play": [router.start_match.bind(4, one), "casual", 4],
 		"duel": [router.start_match.bind(2, one), "casual", 2],
+		"master": [router.start_match.bind(4, one, 0, true), "master", 4],
 		"weekly": [router.start_weekly, "weekly", 4],
 	}
 	for route in routes:

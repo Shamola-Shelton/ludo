@@ -5,7 +5,7 @@ extends SceneTree
 ## screen stops responding, a click does nothing, or one tap causes two actions.
 ## Matches 1-4 are local (some pass-and-play), 5 is the tutorial, 6 the weekly heist and 7 an
 ## online match against a server in this process, with the connection cut halfway. 8 to 12 are
-## the other Thief School lessons. Comfort
+## the other Thief School lessons, 13 and 14 Master Heist. Comfort
 ## settings are switched on along the way, and every results screen plays its replay.
 ## Usage: godot --headless --path client -s res://tests/play_match_scene.gd -- [matches] [screenshot_dir]
 
@@ -71,9 +71,9 @@ func _shot(shot_name: String) -> void:
 
 
 func _play(index: int) -> void:
-	var room_size := 2 if index in [1, 3, 4] else 4
+	var room_size := 2 if index in [1, 3, 4, 13] else 4
 	var router := root.get_node("AppRouter")
-	var kind: String = {4: "tutorial", 5: "weekly", 6: "online"}.get(index, "tutorial" if index > 6 else "casual")
+	var kind: String = {4: "tutorial", 5: "weekly", 6: "online"}.get(index, "tutorial" if index > 6 and index < 12 else "casual")
 	root.size = SIZES[index % SIZES.size()]
 	await process_frame
 	var server: GameServer = null
@@ -98,6 +98,8 @@ func _play(index: int) -> void:
 			router.match_config = {"mode": "tutorial", "lesson": Lessons.ALL[maxi(0, index - 6) % Lessons.ALL.size()]["id"]}
 		else:
 			router.match_config = {"room_size": room_size, "human_seats": [0] if index % 4 < 2 else [0, 2], "seed": 500 + index, "mode": "casual"}
+		if index >= 12:
+			router.match_config.merge({"mode": "master", "title": "MASTER HEIST", "overrides": RulesEngine.MASTER, "human_seats": [0] if index % 2 == 0 else [0, 2]}, true)
 		if kind == "weekly":
 			var week := WeeklyHeist.current()
 			router.match_config.merge({"mode": "weekly", "title": week["title"], "overrides": week["overrides"]}, true)
@@ -205,7 +207,16 @@ func _act_tutorial(scene: Node) -> void:
 		"gadget":
 			_click((scene._gadget_btns[0] as Button).get_global_rect().get_center())
 			await process_frame
-			_click(scene.stage_rig.camera.unproject_position(scene.board_3d.get_token_surface_pos(int(t.steps[step]["target"]), 0, 0) + Vector3(0, 0.3, 0)))
+			# On the head of the thief that stands there, as people do
+			for tok in scene.state.get_tokens_at_space(int(t.steps[step]["target"])):
+				_click(_face(scene, int(tok["id"])))
+				break
+
+
+## The forehead on screen, worked out from the drawn model and not from the game's own
+## hit test. In the thief models the mask is at 0.85 and the hat ends at 1.3.
+func _face(scene: Node, token_id: int) -> Vector2:
+	return scene.stage_rig.camera.unproject_position(scene._token_nodes[token_id]._model.to_global(Vector3(0, 1.0, 0)))
 
 
 func _act(scene: Node, st: MatchState) -> void:
@@ -221,8 +232,10 @@ func _act(scene: Node, st: MatchState) -> void:
 				_failed = true
 				return
 			await _shot("aim_" + String(g["gadget"]))
-			var gp: Vector3 = scene.board_3d.get_token_surface_pos(int(g["target_space_id"]), st.get_current_seat(), 0) + Vector3(0, 0.3, 0)
-			_click(scene.stage_rig.camera.unproject_position(gp))
+			if g.has("target_token_id"):
+				_click(_face(scene, int(g["target_token_id"])))
+			else:
+				_click(scene.stage_rig.camera.unproject_position(scene.board_3d.get_token_surface_pos(int(g["target_space_id"]), st.get_current_seat(), 0)))
 			return
 	if st.phase == MatchState.TurnPhase.AWAITING_ROLL:
 		_click((scene._roll_btn as Button).get_global_rect().get_center())

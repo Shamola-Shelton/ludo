@@ -108,7 +108,25 @@ func get_base_slot_world_pos_3d(seat_idx: int, slot_idx: int, tile_size: float =
 	return Vector3(float(pt[0]) * tile_size, surface_y, float(pt[1]) * tile_size)
 
 
-func compute_legal_paths(start_space: int, steps: int, spoke_dir: String = "none") -> Array[Dictionary]:
+## Lane tiles that can't be stepped on from a hatch or from the middle during this search (Master
+## Heist). A thief already in such a lane may go on.
+var _barred: Dictionary = {}
+
+
+## The lane that starts at this hatch: its first tile and the one next to the middle.
+func get_lane_ends(gate: int) -> Array[int]:
+	var ends: Array[int] = []
+	for n in nodes[gate]["next"]:
+		if String(nodes[int(n)].get("zone", "outer_loop")) == "spoke":
+			var tile := int(n)
+			ends.append(tile)
+			while int(nodes[tile]["next"][0]) != center_space_id:
+				tile = int(nodes[tile]["next"][0])
+			ends.append(tile)
+	return ends
+
+
+func compute_legal_paths(start_space: int, steps: int, spoke_dir: String = "none", barred: Dictionary = {}) -> Array[Dictionary]:
 	## Computes every distinct legal path of exactly `steps` tiles (ruleset 1.2.0).
 	## Enforces:
 	## - Outer loop (0..35) strictly clockwise (+1).
@@ -119,6 +137,7 @@ func compute_legal_paths(start_space: int, steps: int, spoke_dir: String = "none
 	var results: Array[Dictionary] = []
 	if steps <= 0 or not nodes.has(start_space):
 		return results
+	_barred = barred
 
 	var seen_dests: Dictionary = {}
 	var start_nd: Dictionary = nodes[start_space]
@@ -128,6 +147,8 @@ func compute_legal_paths(start_space: int, steps: int, spoke_dir: String = "none
 		# Leaving 48 commits to moving outward down any of the 4 spokes
 		for first_raw in start_nd.get("next", []):
 			var first_spoke := int(first_raw)
+			if _barred.has(first_spoke):
+				continue
 			_walk_outward(first_spoke, start_space, steps - 1, [first_spoke], results, seen_dests)
 		return results
 
@@ -167,7 +188,7 @@ func _walk_outer(cur: int, rem: int, path: Array, results: Array[Dictionary], se
 			path.append(nxt)
 			_walk_outer(nxt, rem - 1, path, results, seen_dests)
 			path.pop_back()
-		elif nxt_zone == "spoke" and nxt != no_enter:
+		elif nxt_zone == "spoke" and nxt != no_enter and not _barred.has(nxt):
 			# Branch inward from Vault Gate junction -> commits to inward!
 			path.append(nxt)
 			_walk_inward(nxt, rem - 1, path, results, seen_dests)
@@ -215,7 +236,7 @@ func _walk_through_center(entered_from: int, rem: int, path: Array, results: Arr
 		return
 	for exit_raw in nodes[center_space_id].get("next", []):
 		var exit_tile := int(exit_raw)
-		if exit_tile == entered_from:
+		if exit_tile == entered_from or _barred.has(exit_tile):
 			continue
 		path.append(exit_tile)
 		_walk_outward(exit_tile, center_space_id, rem - 1, path, results, seen_dests)

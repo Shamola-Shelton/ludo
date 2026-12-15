@@ -57,6 +57,8 @@ The app icon (the board set up for a match, with the die) comes from
 `godot --path client -s res://tools/make_icon.gd -- client/assets/ui`. To review the Thief School,
 `res://tools/capture_lessons.gd -- <out_dir> [WxH] [language] [lesson]` saves a picture of every step.
 
+After changing a model, a shop colour or the board builder, run `godot --path client -s res://tools/bake_meshes.gd` (with a window, not headless). It writes the merged meshes to `client/assets/models/baked/` so a match opens without building them; the rules tests fail when the bake is out of date. After changing the home scene (`MenuHero3D.gd`), run `client/tools/capture_hero.gd` the same way.
+
 UI icons come from `python tools/ui/generate_ui_icons.py`, and sound and music from `python tools/audio/generate_audio.py`.
 
 ## Playing on desktop

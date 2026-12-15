@@ -42,17 +42,19 @@ static func make_hat(id: String, crew_key: String = "blue") -> Node3D:
 		var src := ModelLibrary.instantiate_model("hat_" + id)
 		if src == null:
 			return null
-		ModelLibrary.tint_crew_parts(src, CREW_COLORS[crew_key])
 		var parts := {"spin_at": Vector3.ZERO}
 		var spin := src.find_child("Spin", true, false) as MeshInstance3D
 		if spin != null:
 			parts["spin"] = spin.mesh
 			parts["spin_at"] = spin.position
-		parts["hat"] = MeshMerger.merge_by_material(src, [spin])
+		parts["hat"] = MeshMerger.baked("hat_%s_%s" % [id, crew_key], func() -> Mesh:
+			ModelLibrary.tint_crew_parts(src, CREW_COLORS[crew_key])
+			var mesh := MeshMerger.merge_by_material(src, [spin])
+			for mi in src.find_children("*", "MeshInstance3D", true, false):   # let go of the tinted copies first
+				for s in range((mi as MeshInstance3D).mesh.get_surface_count()):
+					(mi as MeshInstance3D).set_surface_override_material(s, null)
+			return mesh)
 		_hats[key] = parts
-		for mi in src.find_children("*", "MeshInstance3D", true, false):   # let go of the tinted copies first
-			for s in range((mi as MeshInstance3D).mesh.get_surface_count()):
-				(mi as MeshInstance3D).set_surface_override_material(s, null)
 		src.free()
 	var made: Dictionary = _hats[key]
 	var root := Node3D.new()
