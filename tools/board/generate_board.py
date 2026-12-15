@@ -1,14 +1,15 @@
 """Generates the canonical 49-tile Ludo: Heist board (board.json).
 
 Topology (node ids, types, next/links, spawns, seats) is the locked Phase 0 spec.
-This script owns the *presentation geometry*: a rounded-square ring (matches the
-art reference) with straight coloured lanes from each Vault Gate into the centre.
+This script owns the *presentation geometry*: a tall rounded track that hugs the edges of a
+phone screen, a cross of straight coloured lanes, and one crew home filling each quadrant.
 
 Coordinates are in tile units, origin at the board centre, Godot axes:
-  pos = [x, z]   (+x = east / screen lower-right, +z = south / screen lower-left
-                  under the 45-degree isometric camera)
+  pos = [x, z]   (+x = east / screen right, +z = south / screen bottom, at view yaw 0)
 
-Sides (clockwise): blue = north, green = east, yellow = south, red = west.
+Gates (clockwise): blue = north, green = east, yellow = south, red = west.
+Homes sit in the quadrant clockwise of the gate, next to the crew's Deploy Tile:
+blue = NE, green = SE, yellow = SW, red = NW.
 
 Run:  python tools/board/generate_board.py
 Writes board.json to: repo root, shared/ruleset-spec/, client/data/.
@@ -24,18 +25,24 @@ OUT_PATHS = [
     os.path.join(ROOT, "client", "data", "board.json"),
 ]
 
-TILE_PITCH = 1.0
-STRAIGHT_TILES = 5            # per side; middle tile is the Vault Gate
-CORNER_TILES = 4              # per rounded corner
-HALF_STRAIGHT = STRAIGHT_TILES * 0.5          # 2.5
-CORNER_RADIUS = CORNER_TILES * TILE_PITCH / (math.pi * 0.5)   # ~2.546 (arc length == 4 tiles)
-RING_R = HALF_STRAIGHT + CORNER_RADIUS        # centre -> straight-side centreline (~5.046)
+HALF_X = 4.5                  # board centre -> track centreline, short axis
+HALF_Z = 7.2                  # board centre -> track centreline, long axis
+CORNER_R = 1.7                # centreline corner radius
+TRACK_W = 1.06                # tile width across the track
+GAP = 0.07                    # gap between neighbouring tiles
 LANE_TILES = 3
-BASE_DIST = RING_R + 0.5 + 0.32 + 1.3         # base plate centre distance from board centre
-BASE_SHIFT = 0.5                              # shift base toward the deploy tile
-BASE_SLOT_OFFSET = 0.6
-PLATFORM_HALF = 8.75
-PLATFORM_CORNER_R = 5.0
+DAIS_HALF = (1.2, 1.9)        # Royal Vault dais half extents (x, z)
+SLAB_MARGIN = 0.42            # board slab beyond the outer edge of the track
+
+QUARTER = HALF_X + HALF_Z - (2.0 - math.pi / 2.0) * CORNER_R   # gate -> next gate along the track
+TILE_PITCH = QUARTER / 9.0
+
+HOME_INSET = 0.16             # home plate clearance from track and lanes
+HOME_X = (TRACK_W * 0.5 + HOME_INSET, HALF_X - TRACK_W * 0.5 - HOME_INSET)
+HOME_Z = (TRACK_W * 0.5 + HOME_INSET, HALF_Z - TRACK_W * 0.5 - HOME_INSET)
+PAD_CENTRE = (2.52, 2.15)     # pad cluster sits at the inner end of the home, clear of the dais...
+PAD_OFFSET = (0.66, 0.68)
+CARD_Z = (3.65, HOME_Z[1] - 0.12)   # ...and the outer end is kept free for the crew card
 
 SEATS = [
     # key, colour, side normal (outward), travel dir (clockwise)
@@ -56,49 +63,78 @@ def r4(v):
     return round(v, 4)
 
 
+def quarter_point(s):
+    """Point + heading on the NE quarter of the track, s = distance from the north gate."""
+    top = HALF_X - CORNER_R
+    arc = CORNER_R * math.pi / 2.0
+    if s <= top:
+        return (s, -HALF_Z), (1.0, 0.0)
+    if s <= top + arc:
+        th = (s - top) / CORNER_R
+        return ((top + CORNER_R * math.sin(th), -HALF_Z + CORNER_R - CORNER_R * math.cos(th)),
+                (math.cos(th), math.sin(th)))
+    return (HALF_X, -HALF_Z + CORNER_R + (s - top - arc)), (0.0, 1.0)
+
+
+def track_point(s):
+    """Point + heading anywhere on the clockwise track, s = 0 at the north gate."""
+    s = s % (4.0 * QUARTER)
+    k = int(s // QUARTER)
+    t = s - k * QUARTER
+    if k % 2 == 0:
+        (x, z), (hx, hz) = quarter_point(t)
+    else:                       # mirror of the NE quarter, walked the other way round
+        (x, z), (hx, hz) = quarter_point(QUARTER - t)
+        z, hx = -z, -hx
+    if k >= 2:                  # the second half is the first half turned by 180 degrees
+        x, z, hx, hz = -x, -z, -hx, -hz
+    return (x, z), (hx, hz)
+
+
+def track_tile_outline(s0, s1, steps=8):
+    h = TRACK_W * 0.5
+    left, right = [], []
+    for i in range(steps + 1):
+        (x, z), (hx, hz) = track_point(s0 + (s1 - s0) * i / steps)
+        left.append((x + hz * h, z - hx * h))      # outside of the clockwise track
+        right.append((x - hz * h, z + hx * h))
+    return left + right[::-1]
+
+
+def rect_outline(cx, cz, hx, hz):
+    return [(cx - hx, cz - hz), (cx + hx, cz - hz), (cx + hx, cz + hz), (cx - hx, cz + hz)]
+
+
 def build():
     nodes = {}
 
     def put(nid, pos, yaw, shape):
         nodes[nid] = {"id": nid, "pos": [r4(pos[0]), r4(pos[1])], "yaw": r4(yaw), "shape": shape}
 
-    # ---- Outer loop 0..35 ----
-    for k, (_key, _col, n, d) in enumerate(SEATS):
-        yaw = math.atan2(d[0], d[1])  # heading of travel (Godot yaw: atan2(x, z))
-        for t in range(-2, 3):
-            nid = (9 * k + t - 1) % 36
-            pos = (n[0] * RING_R + d[0] * t, n[1] * RING_R + d[1] * t)
-            put(nid, pos, yaw, {"kind": "square"})
-        centre = (d[0] * HALF_STRAIGHT + n[0] * HALF_STRAIGHT, d[1] * HALF_STRAIGHT + n[1] * HALF_STRAIGHT)
-        for i in range(CORNER_TILES):
-            nid = 9 * k + 2 + i
-            s0 = i * TILE_PITCH
-            s1 = (i + 1) * TILE_PITCH
-            th = (i + 0.5) * TILE_PITCH / CORNER_RADIUS
-            pos = (centre[0] + CORNER_RADIUS * (n[0] * math.cos(th) + d[0] * math.sin(th)),
-                   centre[1] + CORNER_RADIUS * (n[1] * math.cos(th) + d[1] * math.sin(th)))
-            # tangent = derivative of the arc
-            tx = -n[0] * math.sin(th) + d[0] * math.cos(th)
-            tz = -n[1] * math.sin(th) + d[1] * math.cos(th)
-            put(nid, pos, math.atan2(tx, tz), {
-                "kind": "arc",
-                "center": [r4(centre[0]), r4(centre[1])],
-                "radius": r4(CORNER_RADIUS),
-                # angles measured from the side normal toward travel direction
-                "theta0": r4(s0 / CORNER_RADIUS),
-                "theta1": r4(s1 / CORNER_RADIUS),
-                "normal": [n[0], n[1]],
-                "dir": [d[0], d[1]],
-            })
+    def poly(pts, pos):
+        return {"kind": "poly", "outline": [[r4(x - pos[0]), r4(z - pos[1])] for x, z in pts]}
+
+    # ---- Outer loop 0..35 (tile 35 is centred on the north gate) ----
+    for nid in range(36):
+        s = ((nid + 1) % 36) * TILE_PITCH
+        pos, (hx, hz) = track_point(s)
+        half = (TILE_PITCH - GAP) * 0.5
+        put(nid, pos, math.atan2(hx, hz), poly(track_tile_outline(s - half, s + half), pos))
 
     # ---- Lanes 36..47 (inward from each Vault Gate) ----
-    for k, (_key, _col, n, d) in enumerate(SEATS):
-        yaw = math.atan2(-n[0], -n[1])
-        for i in range(1, LANE_TILES + 1):
-            nid = 36 + k * 3 + (i - 1)
-            put(nid, (n[0] * (RING_R - i), n[1] * (RING_R - i)), yaw, {"kind": "square"})
+    for k, (_key, _col, n, _d) in enumerate(SEATS):
+        along_z = abs(n[1]) > 0.5
+        outer = (HALF_Z if along_z else HALF_X) - TRACK_W * 0.5
+        inner = DAIS_HALF[1] if along_z else DAIS_HALF[0]
+        step = (outer - inner) / LANE_TILES
+        for i in range(LANE_TILES):
+            dist = outer - step * (i + 0.5)
+            pos = (n[0] * dist, n[1] * dist)
+            hl, hw = (step - GAP) * 0.5, (TRACK_W - 0.06) * 0.5
+            pts = rect_outline(pos[0], pos[1], hw if along_z else hl, hl if along_z else hw)
+            put(36 + k * 3 + i, pos, math.atan2(-n[0], -n[1]), poly(pts, pos))
 
-    put(48, (0.0, 0.0), 0.0, {"kind": "center", "radius": r4(RING_R - LANE_TILES - 0.5)})
+    put(48, (0.0, 0.0), 0.0, {"kind": "center", "half": list(DAIS_HALF)})
 
     # ---- Topology / metadata (locked spec) ----
     gate_of = {}
@@ -157,11 +193,13 @@ def build():
 
     players = {}
     for k, (key, col, n, d) in enumerate(SEATS):
-        bc = (n[0] * BASE_DIST + d[0] * BASE_SHIFT, n[1] * BASE_DIST + d[1] * BASE_SHIFT)
-        o = BASE_SLOT_OFFSET
-        slots = []
-        for (a, b) in [(-1, -1), (1, -1), (-1, 1), (1, 1)]:
-            slots.append([r4(bc[0] + d[0] * a * o + n[0] * b * o), r4(bc[1] + d[1] * a * o + n[1] * b * o)])
+        # Home quadrant = gate side + travel direction (clockwise of the gate).
+        qx = n[0] + d[0]
+        qz = n[1] + d[1]
+        bc = (qx * sum(HOME_X) * 0.5, qz * sum(HOME_Z) * 0.5)
+        pc = (qx * PAD_CENTRE[0], qz * PAD_CENTRE[1])
+        slots = [[r4(pc[0] + a * PAD_OFFSET[0]), r4(pc[1] + b * PAD_OFFSET[1])]
+                 for (a, b) in [(-1, -1), (1, -1), (-1, 1), (1, 1)]]
         players[key] = {
             "seat_index": k,
             "color_hex": col,
@@ -169,7 +207,10 @@ def build():
             "side_normal": [n[0], n[1]],
             "travel_dir": [d[0], d[1]],
             "base_center": [r4(bc[0]), r4(bc[1])],
+            "base_half": [r4((HOME_X[1] - HOME_X[0]) * 0.5), r4((HOME_Z[1] - HOME_Z[0]) * 0.5)],
             "base_slots": slots,
+            "card_center": [r4(bc[0]), r4(qz * sum(CARD_Z) * 0.5)],
+            "card_half": [r4((HOME_X[1] - HOME_X[0]) * 0.5), r4((CARD_Z[1] - CARD_Z[0]) * 0.5)],
             "deploy_tile": 9 * k + 1,
             "vault_gate_tile": (9 * k - 1) % 36,
             "spoke_tiles": [36 + k * 3 + i for i in range(3)],
@@ -182,17 +223,16 @@ def build():
         "board_name": "heist_standard_49",
         "tile_count": 49,
         "layout": {
-            "type": "rounded_ring",
+            "type": "portrait_track",
             "units": "tile",
             "axes": "godot_xz",
-            "tile_pitch": TILE_PITCH,
-            "tile_size": 0.9,
-            "ring_half_extent": r4(RING_R),
-            "straight_half_length": HALF_STRAIGHT,
-            "corner_radius": r4(CORNER_RADIUS),
-            "platform_half_extent": PLATFORM_HALF,
-            "platform_corner_radius": PLATFORM_CORNER_R,
-            "base_plate_size": 2.6,
+            "tile_pitch": r4(TILE_PITCH),
+            "track_width": TRACK_W,
+            "track_half": [HALF_X, HALF_Z],
+            "corner_radius": CORNER_R,
+            "dais_half": list(DAIS_HALF),
+            "slab_half": [r4(HALF_X + TRACK_W * 0.5 + SLAB_MARGIN), r4(HALF_Z + TRACK_W * 0.5 + SLAB_MARGIN)],
+            "slab_corner_radius": r4(CORNER_R + TRACK_W * 0.5 + SLAB_MARGIN),
         },
         "modes": {
             "heist_duel_1v1": {"active_seats": ["blue", "yellow"], "tokens_per_player": 4, "round_cap": 16},
@@ -206,17 +246,21 @@ def build():
 
 def validate(board):
     nodes = board["nodes"]
-    # consecutive loop tiles must be exactly one pitch apart (no jumps)
+    pitch = board["layout"]["tile_pitch"]
+
+    def dist(a, b):
+        pa, pb = nodes[str(a)]["pos"], nodes[str(b)]["pos"]
+        return math.hypot(pa[0] - pb[0], pa[1] - pb[1])
+
     for i in range(36):
-        a = nodes[str(i)]["pos"]
-        b = nodes[str((i + 1) % 36)]["pos"]
-        dist = math.hypot(a[0] - b[0], a[1] - b[1])
-        assert 0.9 <= dist <= 1.05, f"loop gap {i}->{(i + 1) % 36}: {dist:.3f}"
+        assert 0.9 * pitch <= dist(i, (i + 1) % 36) <= pitch + 1e-3, f"loop gap at {i}: {dist(i, (i + 1) % 36):.3f}"
     for k in range(4):
-        gate = nodes[str((9 * k - 1) % 36)]["pos"]
-        first = nodes[str(36 + 3 * k)]["pos"]
-        assert abs(math.hypot(gate[0] - first[0], gate[1] - first[1]) - 1.0) < 1e-3
-    print("board geometry OK: 36-tile contiguous loop, 4 straight lanes, centre vault")
+        gate = (9 * k - 1) % 36
+        n = SEATS[k][2]
+        assert math.hypot(nodes[str(gate)]["pos"][0] - n[0] * HALF_X, nodes[str(gate)]["pos"][1] - n[1] * HALF_Z) < 1e-3, \
+            f"gate {gate} is not centred on its side"
+        assert dist(gate, 36 + 3 * k) < 1.5
+    print(f"board geometry OK: 36-tile track, pitch {pitch}, 4 lanes, centre vault")
 
 
 if __name__ == "__main__":

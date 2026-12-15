@@ -1,26 +1,59 @@
 class_name Board3DBuilder
 extends Node3D
 
-## 2.5D heist board assembled from the Blender-generated `board_heist.glb`
+## Full-screen heist board assembled from the Blender-generated `board_heist.glb`
 ## (tools/blender/generate_heist_assets.py builds it from board.json, so every
 ## Tile_<id> mesh sits exactly on its rules-graph position).
 ##
 ## Layers:
-## - Plateau (dirt deck, grass shoulder, earth cliff) + corner decor
-## - Path tiles tinted by role (cream loop, crew-coloured deploy / gate / lanes)
-## - Home bases with 4 token pads (inactive 1v1 seats are locked behind a steel grate)
-## - Vault Gate arches, Central Royal Vault dais
+## - Vault floor with set dressing, filling whatever the board does not cover
+## - Navy slab, cream track, crew-coloured lanes and one crew home per quadrant
+## - Flat markers: vault hatch on each Vault Gate, star on each Deploy Tile
 ## - Dynamic pickups (gold bags, diamond chests, Royal Treasure, gadget crates, dynamite)
 
 const TILE_SIZE := 1.0
 const TILE_TOP_Y := 0.22
 const BASE_TOP_Y := 0.28
 const CENTER_TOP_Y := 0.40
+const FLOOR_Y := -1.1
 
-const PATH_COLOR := Color("#F6EEDC")
-const PATH_COLOR_ALT := Color("#EEE3CC")
-const INACTIVE_LANE := Color("#A79C8E")
-const INACTIVE_BASE := Color("#6E727C")
+## Props lean back so their fronts face the steep camera.
+const PROP_LEAN := deg_to_rad(-22.0)
+
+const PATH_COLOR := Color("#FBF1DA")
+const PATH_COLOR_ALT := Color("#F0E0BE")
+const INACTIVE_LANE := Color("#4A5270")
+const INACTIVE_BASE := Color("#333B57")
+
+const FLOOR_SHADER := """
+shader_type spatial;
+render_mode unshaded, shadows_disabled;
+uniform vec3 tile_a : source_color = vec3(0.075, 0.098, 0.215);
+uniform vec3 tile_b : source_color = vec3(0.092, 0.120, 0.255);
+uniform vec3 line_col : source_color = vec3(0.145, 0.185, 0.36);
+uniform vec3 glow_col : source_color = vec3(0.20, 0.27, 0.55);
+varying vec3 world;
+void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 p = vec2(world.x + world.z, world.x - world.z) / 2.9;
+	vec2 cell = floor(p);
+	vec2 f = abs(fract(p) - 0.5);
+	float checker = mod(cell.x + cell.y, 2.0);
+	vec3 col = mix(tile_a, tile_b, checker);
+	float edge = smoothstep(0.478, 0.49, max(f.x, f.y));
+	col = mix(col, line_col, edge * 0.8);
+	float d = length(world.xz / vec2(8.5, 11.5));
+	col += glow_col * 0.45 * exp(-d * d * 0.75);
+	col *= mix(1.0, 0.5, smoothstep(0.9, 2.1, d));
+	ALBEDO = col;
+}
+"""
+
+## Yaw the camera looks along. Characters, props and stacked pieces turn to face it.
+static var view_yaw: float = 0.0
+
+## Board theme from the shop (data/cosmetics.json). Set before build_board().
+var theme: Dictionary = Cosmetics.find("theme", "vault")
 
 var graph: BoardGraph
 var _active_seats: Array[int] = []
@@ -33,6 +66,12 @@ var _floating_props: Array[Node3D] = []
 var _dynamite_rings: Array[Node3D] = []
 var _pulse_t: float = 0.0
 var _mat_cache: Dictionary = {}
+var _trim_mats: Dictionary = {}           # seat -> StandardMaterial3D of the home's border
+var _gate_glows: Dictionary = {}          # seat -> MeshInstance3D light burst on the Vault Gate
+var _gate_ready_seat: int = -1            # crew that is carrying loot and can bank it
+var _active_seat: int = -1
+var _tags_container: Node3D
+var _dressing: Node3D
 
 
 func build_board(p_graph: BoardGraph, active_seats: Array[int]) -> void:
@@ -43,6 +82,8 @@ func build_board(p_graph: BoardGraph, active_seats: Array[int]) -> void:
 	_tile_nodes.clear()
 	_tile_highlights.clear()
 	_floating_props.clear()
+	_trim_mats.clear()
+	_gate_glows.clear()
 
 	_build_ground()
 	_board_model = ModelLibrary.instantiate_model("board_heist")
@@ -50,14 +91,20 @@ func build_board(p_graph: BoardGraph, active_seats: Array[int]) -> void:
 	_board_model.name = "BoardModel"
 	add_child(_board_model)
 
+	_style_slab()
 	_style_tiles()
 	_style_bases()
-	_build_vault_gates()
+	_build_markers()
+	_build_lane_arrows()
 	_build_highlights()
+	_merge_static_board()
 
 	_pickups_container = Node3D.new()
 	_pickups_container.name = "PickupsContainer"
 	add_child(_pickups_container)
+	_tags_container = Node3D.new()
+	_tags_container.name = "DestinationTags"
+	add_child(_tags_container)
 
 
 # ------------------------------------------------------------------------------
@@ -65,18 +112,49 @@ func build_board(p_graph: BoardGraph, active_seats: Array[int]) -> void:
 # ------------------------------------------------------------------------------
 
 func _build_ground() -> void:
-	# Dim "hideout floor" under the floating plateau so the board pops.
 	var floor_mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(90.0, 90.0)
+	pm.size = Vector2(120.0, 120.0)
 	floor_mi.mesh = pm
-	var fm := StandardMaterial3D.new()
-	fm.albedo_color = Color("#2A3247")
-	fm.roughness = 1.0
+	var shader := Shader.new()
+	shader.code = FLOOR_SHADER
+	var fm := ShaderMaterial.new()
+	fm.shader = shader
+	for pair in [["tile_a", "floor_a"], ["tile_b", "floor_b"], ["line_col", "line"], ["glow_col", "glow"]]:
+		fm.set_shader_parameter(pair[0], Color(String(theme[pair[1]])))
 	floor_mi.material_override = fm
-	floor_mi.position = Vector3(0.0, -1.95, 0.0)
-	floor_mi.name = "HideoutFloor"
+	floor_mi.position = Vector3(0.0, FLOOR_Y, 0.0)
+	floor_mi.name = "VaultFloor"
 	add_child(floor_mi)
+
+	# Loot scattered past the two short ends. Only tall phones have visible floor there.
+	_dressing = Node3D.new()
+	_dressing.name = "FloorDressing"
+	add_child(_dressing)
+	for end in [-1.0, 1.0]:
+		_dress("gold_stack", Vector3(-3.4, 0, 10.4) * Vector3(end, 1, end), 1.15, 0.35)
+		_dress("gadget_crate", Vector3(3.6, 0, 10.2) * Vector3(end, 1, end), 2.6, -0.4)
+		_dress("gold_bag", Vector3(1.7, 0, 10.9) * Vector3(end, 1, end), 2.4, 0.2)
+		_dress("diamond_chest", Vector3(-0.6, 0, 11.2) * Vector3(end, 1, end), 2.2, -0.15)
+		_dress("gold_stack", Vector3(4.2, 0, 13.2) * Vector3(end, 1, end), 1.3, -0.5)
+		_dress("gold_bag", Vector3(-4.3, 0, 13.0) * Vector3(end, 1, end), 2.8, 0.6)
+		for i in range(9):
+			_dress("coin", Vector3(sin(i * 2.3) * 4.4, 0.03, 9.6 + fmod(i * 1.37, 3.4)) * Vector3(end, 1, end), 1.7, i)
+	var loot := MeshInstance3D.new()
+	loot.mesh = MeshMerger.merge_by_material(_dressing)
+	for c in _dressing.get_children():
+		c.queue_free()
+	_dressing.add_child(loot)
+
+
+func _dress(model: String, pos: Vector3, scale_f: float, yaw: float) -> void:
+	var n := ModelLibrary.instantiate_model(model)
+	if n == null:
+		return
+	n.position = Vector3(pos.x, FLOOR_Y + pos.y, pos.z)
+	n.scale = Vector3.ONE * scale_f
+	n.rotation.y = yaw
+	_dressing.add_child(n)
 
 
 func _mat(col: Color, rough: float = 0.68, emit: float = 0.0) -> StandardMaterial3D:
@@ -111,10 +189,20 @@ func get_tile_color(sid: int) -> Color:
 		"deploy":
 			return _seat_color(owner) if active else INACTIVE_LANE
 		"vault_gate":
-			return _seat_color(owner).lightened(0.35) if active else INACTIVE_LANE.lightened(0.2)
+			return _seat_color(owner) if active else INACTIVE_LANE
 		"spoke", "gadget_spawn":
-			return _seat_color(owner).lightened(0.08) if active else INACTIVE_LANE
+			return _seat_color(owner) if active else INACTIVE_LANE
 	return PATH_COLOR if sid % 2 == 0 else PATH_COLOR_ALT
+
+
+func _style_slab() -> void:
+	if String(theme["id"]) == Cosmetics.default_id("theme"):
+		return
+	for node_name in ["SlabDeck", "SlabSide", "SlabTrim"]:
+		var mi := _board_model.find_child(node_name, true, false) as MeshInstance3D
+		if mi != null:
+			var col := Color(String(theme["trim" if node_name == "SlabTrim" else "slab"]))
+			mi.material_override = _mat(col.darkened(0.3) if node_name == "SlabSide" else col, 0.55)
 
 
 func _style_tiles() -> void:
@@ -137,6 +225,14 @@ func _style_bases() -> void:
 		var pads := _board_model.find_child("BasePads_" + key, true, false) as MeshInstance3D
 		var active := _active_seats.has(seat_idx)
 		var col := _seat_color(seat_idx)
+		var trim := _board_model.find_child("BaseTrim_" + key, true, false) as MeshInstance3D
+		if trim != null:
+			var tm := StandardMaterial3D.new()
+			tm.albedo_color = (col if active else INACTIVE_BASE).darkened(0.35)
+			tm.roughness = 0.6
+			trim.material_override = tm
+			if active:
+				_trim_mats[seat_idx] = tm
 		if plate != null:
 			plate.material_override = _mat(col if active else INACTIVE_BASE, 0.6)
 		if pads != null:
@@ -144,23 +240,80 @@ func _style_bases() -> void:
 		if not active:
 			var grate := ModelLibrary.instantiate_model("jail_grate")
 			if grate != null:
-				grate.position = graph.get_base_center_3d(seat_idx)
-				add_child(grate)
+				# Sits in place of the home plate, low enough not to cover the Royal Vault dais.
+				grate.position = graph.get_base_center_3d(seat_idx) + Vector3(0, -0.14, 0)
+				for part in [trim, plate, pads]:
+					if part != null:
+						part.visible = false
+				_board_model.add_child(grate)
 
 
-func _build_vault_gates() -> void:
+func _build_markers() -> void:
 	for seat_idx in range(4):
 		var sd := graph.get_seat(seat_idx)
-		var gate := int(sd["vault_gate_tile"])
-		var arch := ModelLibrary.instantiate_model("vault_gate_arch")
-		if arch == null:
-			continue
-		arch.position = graph.get_world_pos_3d(gate, TILE_SIZE, TILE_TOP_Y - 0.02)
-		arch.rotation.y = graph.get_tile_yaw(gate)
 		var active := _active_seats.has(seat_idx)
-		ModelLibrary.tint_vault_gate(arch, _seat_color(seat_idx) if active else Color("#8C8F98"), active)
-		arch.scale = Vector3.ONE * 1.12
-		add_child(arch)
+		if not active:
+			continue
+		var col := _seat_color(seat_idx)
+		var gate_pos := graph.get_world_pos_3d(int(sd["vault_gate_tile"]), TILE_SIZE, TILE_TOP_Y)
+		var hatch := ModelLibrary.instantiate_model("vault_hatch")
+		if hatch != null:
+			hatch.position = gate_pos
+			hatch.scale = Vector3(1.04, 1.0, 1.04)
+			ModelLibrary.tint_crew_parts(hatch, col)
+			_board_model.add_child(hatch)
+		var star := ModelLibrary.instantiate_model("safe_star")
+		if star != null:
+			star.position = graph.get_world_pos_3d(int(sd["deploy_tile"]), TILE_SIZE, TILE_TOP_Y)
+			star.rotation.y = view_yaw
+			star.set_meta("face_view", true)
+			add_child(star)
+		var glow := VFX3D.make_ray_disc(col.lightened(0.45), 1.5, 0.0)
+		glow.position = gate_pos + Vector3(0, 0.14, 0)
+		add_child(glow)
+		_gate_glows[seat_idx] = glow
+
+
+## Two-way arrows on the lanes: any crew may walk any lane, in either direction. The middle tile
+## stays free because gadget crates land there.
+func _build_lane_arrows() -> void:
+	for sid in graph.nodes.keys():
+		if String(graph.get_node_data(int(sid)).get("type", "")) != "spoke":
+			continue
+		var pos := graph.get_world_pos_3d(int(sid), TILE_SIZE, TILE_TOP_Y)
+		var along_z := absf(pos.x) < 0.01
+		var arrow := MeshInstance3D.new()
+		arrow.mesh = _lane_arrow_mesh()
+		arrow.material_override = _mat(get_tile_color(int(sid)).lightened(0.6 if _active_seats.has(_owner_seat(graph.get_node_data(int(sid)))) else 0.3), 0.7)
+		arrow.position = pos + Vector3(0, 0.012, 0)
+		arrow.rotation.y = PI * 0.5 if along_z else 0.0
+		arrow.scale = Vector3(1.25, 1.0, 1.0) if along_z else Vector3(0.85, 1.0, 1.0)
+		_board_model.add_child(arrow)
+
+
+static func _lane_arrow_mesh() -> ArrayMesh:
+	var pts := PackedVector2Array([Vector2(-0.36, 0), Vector2(-0.14, -0.24), Vector2(-0.14, -0.09), Vector2(0.14, -0.09), Vector2(0.14, -0.24),
+		Vector2(0.36, 0), Vector2(0.14, 0.24), Vector2(0.14, 0.09), Vector2(-0.14, 0.09), Vector2(-0.14, 0.24)])
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	for p in pts:
+		verts.append(Vector3(p.x, 0.0, p.y))
+		norms.append(Vector3.UP)
+	var idx := Geometry2D.triangulate_polygon(pts)
+	for t in range(0, idx.size(), 3):   # Godot shows the side whose corners run clockwise
+		var a := pts[idx[t]]
+		if (pts[idx[t + 1]] - a).cross(pts[idx[t + 2]] - a) < 0.0:
+			var keep := idx[t + 1]
+			idx[t + 1] = idx[t + 2]
+			idx[t + 2] = keep
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 func _build_highlights() -> void:
@@ -171,7 +324,7 @@ func _build_highlights() -> void:
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_color = Color(0.2, 1.0, 0.55, 0.62)
+		m.albedo_color = Color(0.1, 0.92, 0.42, 0.8)
 		m.no_depth_test = false
 		hl.material_override = m
 		hl.transform = _model_space_transform(src)
@@ -180,6 +333,22 @@ func _build_highlights() -> void:
 		hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(hl)
 		_tile_highlights[sid] = hl
+
+
+## About 130 board pieces become one mesh. Only the home borders stay separate: they light up
+## for the crew whose turn it is.
+func _merge_static_board() -> void:
+	var borders: Array = []
+	for seat_idx in _trim_mats:
+		borders.append(_board_model.find_child("BaseTrim_" + String(graph.get_seat(seat_idx)["key"]), true, false))
+	var board := MeshInstance3D.new()
+	board.name = "StaticBoard"
+	board.mesh = MeshMerger.merge_by_material(_board_model, borders, false)   # its round pads would turn into polygons
+	for node in _board_model.find_children("*", "MeshInstance3D", true, false):
+		if not borders.has(node):
+			(node as MeshInstance3D).mesh = null
+	board.transform = _board_model.transform
+	add_child(board)
 
 
 func _model_space_transform(n: Node3D) -> Transform3D:
@@ -204,15 +373,13 @@ func sync_board_items(state: MatchState) -> void:
 	_floating_props.clear()
 	_dynamite_rings.clear()
 
-	# Locked Royal Chest centerpiece until the Grand Heist opens / after it is banked
+	# Locked Royal Chest centrepiece until the Grand Heist opens / after it is banked
 	if not state.board_treasures.has(graph.center_space_id) and state.grand_heist_state in ["inactive", "countdown", "secured"]:
-		var locked_chest := ModelLibrary.instantiate_model("royal_treasure_chest")
+		var locked_chest := ModelLibrary.instantiate_merged("royal_treasure_chest")
 		if locked_chest != null:
-			locked_chest.position = graph.get_world_pos_3d(graph.center_space_id, TILE_SIZE, CENTER_TOP_Y)
-			locked_chest.rotation.y = PI * 0.25
-			locked_chest.scale = Vector3.ONE * 1.55
-			if state.grand_heist_state == "secured":
-				locked_chest.scale = Vector3.ONE * 0.9
+			locked_chest.position = _chest_pos()
+			locked_chest.rotation.y = view_yaw
+			locked_chest.scale = Vector3.ONE * (1.0 if state.grand_heist_state == "secured" else 1.7)
 			_pickups_container.add_child(locked_chest)
 
 	for sid_raw in state.board_treasures.keys():
@@ -226,8 +393,8 @@ func sync_board_items(state: MatchState) -> void:
 				top_item = "royal_treasure"
 			elif String(it) == "diamond_chest" and top_item != "royal_treasure":
 				top_item = "diamond_chest"
-		var y_base := CENTER_TOP_Y if sid == graph.center_space_id else TILE_TOP_Y
-		_spawn_treasure_prop(top_item, graph.get_world_pos_3d(sid, TILE_SIZE, y_base), pile)
+		var pos := _chest_pos() if sid == graph.center_space_id else graph.get_world_pos_3d(sid, TILE_SIZE, TILE_TOP_Y)
+		_spawn_treasure_prop(top_item, pos, pile)
 
 	for sid_raw in state.board_gadgets.keys():
 		var sid := int(sid_raw)
@@ -236,7 +403,17 @@ func sync_board_items(state: MatchState) -> void:
 	for dyn in state.dynamites:
 		var sid := int(dyn["space_id"])
 		var y := CENTER_TOP_Y if sid == graph.center_space_id else TILE_TOP_Y
-		_spawn_dynamite_prop(graph.get_world_pos_3d(sid, TILE_SIZE, y), int(dyn["turns_remaining"]))
+		_spawn_dynamite_prop(graph.get_world_pos_3d(sid, TILE_SIZE, y), bool(dyn.get("armed", true)))
+
+
+## The chest stands towards the back of the dais so a thief fits in front of it.
+func _chest_pos() -> Vector3:
+	return graph.get_world_pos_3d(graph.center_space_id, TILE_SIZE, CENTER_TOP_Y) - _view_down() * 0.4
+
+
+## Board-plane direction that points down the screen.
+static func _view_down() -> Vector3:
+	return Vector3(sin(view_yaw), 0.0, cos(view_yaw))
 
 
 func _spawn_treasure_prop(kind: String, pos: Vector3, pile: Array) -> void:
@@ -245,38 +422,40 @@ func _spawn_treasure_prop(kind: String, pos: Vector3, pile: Array) -> void:
 	_pickups_container.add_child(holder)
 
 	var model_name := "gold_bag"
-	var scale_f := 1.6
+	var scale_f := 1.75
 	if kind == "royal_treasure":
 		model_name = "royal_treasure_chest"
-		scale_f = 1.5
+		scale_f = 1.8
 	elif kind == "diamond_chest":
 		model_name = "diamond_chest"
-		scale_f = 1.45
+		scale_f = 1.55
 
-	var prop := ModelLibrary.instantiate_model(model_name)
+	var prop := ModelLibrary.instantiate_merged(model_name)
 	if prop != null:
 		prop.scale = Vector3.ONE * scale_f
-		prop.rotation.y = PI * 0.25
+		prop.rotation = Vector3(PROP_LEAN, view_yaw, 0.0)
 		holder.add_child(prop)
 		if kind == "royal_treasure":
 			_floating_props.append(prop)
+			var rays := VFX3D.make_ray_disc(Color("#FFD24A"), 3.0, 1.0)
+			rays.position.y = 0.16
+			holder.add_child(rays)
 
 	var total := 0
 	for it in pile:
 		total += _treasure_value(String(it))
 	if pile.size() > 1 or kind == "royal_treasure":
 		var lbl := _make_value_label(total)
-		lbl.position = Vector3(0.0, 1.45 if kind == "royal_treasure" else 0.85, 0.0)
+		lbl.position = Vector3(0.0, 2.2 if kind == "royal_treasure" else 1.15, 0.0)
 		holder.add_child(lbl)
 
 
+## Set from the match ruleset, because weekly heists can change what loot is worth.
+static var treasure_values: Dictionary = {}
+
+
 static func _treasure_value(kind: String) -> int:
-	match kind:
-		"royal_treasure":
-			return 100
-		"diamond_chest":
-			return 30
-	return 10
+	return int(treasure_values.get(kind, 10))
 
 
 func _make_value_label(value: int) -> Node3D:
@@ -312,10 +491,10 @@ func _spawn_gadget_crate_prop(gadget_type: String, pos: Vector3) -> void:
 	var holder := Node3D.new()
 	holder.position = pos
 	_pickups_container.add_child(holder)
-	var prop := ModelLibrary.instantiate_model("gadget_crate")
+	var prop := ModelLibrary.instantiate_merged("gadget_crate")
 	if prop != null:
-		prop.rotation.y = PI * 0.25
-		prop.scale = Vector3.ONE * 1.4
+		prop.rotation = Vector3(PROP_LEAN, view_yaw, 0.0)
+		prop.scale = Vector3.ONE * 1.5
 		holder.add_child(prop)
 	var tex := Icons.get_icon(gadget_type)
 	if tex != null:
@@ -330,20 +509,21 @@ func _spawn_gadget_crate_prop(gadget_type: String, pos: Vector3) -> void:
 		_floating_props.append(spr)
 
 
-func _spawn_dynamite_prop(pos: Vector3, turns_left: int) -> void:
+## Unarmed (placed this turn): goes off after the NEXT player's turn. Armed: after the current turn.
+func _spawn_dynamite_prop(pos: Vector3, armed: bool) -> void:
 	var holder := Node3D.new()
 	holder.position = pos
 	_pickups_container.add_child(holder)
-	var prop := ModelLibrary.instantiate_model("dynamite_bundle")
+	var prop := ModelLibrary.instantiate_merged("dynamite_bundle")
 	if prop != null:
-		prop.rotation.y = PI * 0.25
-		prop.scale = Vector3.ONE * 1.4
+		prop.rotation = Vector3(PROP_LEAN, view_yaw, 0.0)
+		prop.scale = Vector3.ONE * 1.5
 		holder.add_child(prop)
 
 	var ring := MeshInstance3D.new()
 	var rm := TorusMesh.new()
-	rm.inner_radius = 0.38
-	rm.outer_radius = 0.48
+	rm.inner_radius = 0.44
+	rm.outer_radius = 0.55
 	ring.mesh = rm
 	var rmat := StandardMaterial3D.new()
 	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -356,12 +536,14 @@ func _spawn_dynamite_prop(pos: Vector3, turns_left: int) -> void:
 
 	var lbl := Label3D.new()
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.pixel_size = 0.009
+	lbl.pixel_size = 0.0075
 	lbl.font = UIStyle.get_display_font()
 	lbl.font_size = 40
-	lbl.outline_size = 12
-	lbl.modulate = Color(1.0, 0.55, 0.2)
-	lbl.text = "BOOM IN %d" % turns_left
+	lbl.outline_size = 14
+	lbl.outline_modulate = Color("#0B1024")
+	lbl.modulate = Color(1.0, 0.25, 0.15) if armed else Color(1.0, 0.62, 0.2)
+	# Counts turns that still have to end before the blast.
+	lbl.text = tr("BOOM IN %d") % (1 if armed else 2)
 	lbl.position = Vector3(0.0, 0.85, 0.0)
 	lbl.no_depth_test = true
 	holder.add_child(lbl)
@@ -380,7 +562,7 @@ func set_highlighted_destinations(space_ids: Array[int], highlight_color: Color 
 		if on:
 			var mat := hl.material_override as StandardMaterial3D
 			var col := Color(1.0, 0.22, 0.26) if capture_spaces.has(int(sid)) else highlight_color
-			col.a = 0.62
+			col.a = 0.8
 			mat.albedo_color = col
 
 
@@ -391,14 +573,28 @@ func _process(delta: float) -> void:
 			if p is Sprite3D:
 				p.position.y = 1.05 + sin(_pulse_t * 0.7) * 0.06
 			else:
-				p.rotation.y += delta * 0.9
+				p.rotation.y = view_yaw + sin(_pulse_t * 0.25) * 0.35
 				p.position.y = 0.06 + sin(_pulse_t) * 0.06
 	for r in _dynamite_rings:
 		if is_instance_valid(r):
 			var s := 1.0 + absf(sin(_pulse_t)) * 0.18
 			r.scale = Vector3(s, 0.25, s)
+	for seat_idx in _gate_glows.keys():
+		var glow := _gate_glows[seat_idx] as MeshInstance3D
+		glow.visible = int(seat_idx) == _gate_ready_seat
+		if glow.visible:
+			(glow.material_override as ShaderMaterial).set_shader_parameter("strength", 0.8 + 0.5 * absf(sin(_pulse_t * 0.7)))
+	for seat_idx in _trim_mats.keys():
+		var tm := _trim_mats[seat_idx] as StandardMaterial3D
+		var on := int(seat_idx) == _active_seat
+		var target := Color.WHITE if on else _seat_color(int(seat_idx)).darkened(0.35)
+		tm.albedo_color = tm.albedo_color.lerp(target, minf(1.0, delta * 8.0))
+		tm.emission_enabled = on
+		if on:
+			tm.emission = _seat_color(int(seat_idx)).lightened(0.5)
+			tm.emission_energy_multiplier = 0.5 + 0.5 * absf(sin(_pulse_t * 0.6))
 	if not _highlighted_spaces.is_empty():
-		var a := 0.45 + absf(sin(_pulse_t * 0.8)) * 0.3
+		var a := 0.6 + absf(sin(_pulse_t * 0.8)) * 0.35
 		for sid in _highlighted_spaces:
 			if _tile_highlights.has(sid):
 				var m := (_tile_highlights[sid] as MeshInstance3D).material_override as StandardMaterial3D
@@ -408,13 +604,97 @@ func _process(delta: float) -> void:
 func get_token_surface_pos(space_id: int, seat_idx: int, slot_idx: int, stack_index: int = 0, stack_total: int = 1) -> Vector3:
 	if space_id == BoardGraph.HOME_BASE_SPACE:
 		return graph.get_base_slot_world_pos_3d(seat_idx, slot_idx, TILE_SIZE, BASE_TOP_Y + 0.03)
-	var base_y := CENTER_TOP_Y if space_id == graph.center_space_id else TILE_TOP_Y
-	var pos := graph.get_world_pos_3d(space_id, TILE_SIZE, base_y)
+	var is_center := space_id == graph.center_space_id
+	var pos := graph.get_world_pos_3d(space_id, TILE_SIZE, CENTER_TOP_Y if is_center else TILE_TOP_Y)
+	if is_center:
+		pos += _view_down() * 0.72
 	if stack_total > 1:
-		var spread := 0.5 if space_id == graph.center_space_id else 0.24
-		var angle := PI * 0.25 + (TAU * float(stack_index)) / float(stack_total)
-		pos += Vector3(cos(angle) * spread, 0.0, sin(angle) * spread)
+		# Side by side across the screen, so every stacked thief stays visible and tappable.
+		var right := Vector3(cos(view_yaw), 0.0, -sin(view_yaw))
+		var offset := float(stack_index) - float(stack_total - 1) * 0.5
+		pos += right * offset * minf(0.56, 1.3 / float(stack_total)) + _view_down() * (0.16 if stack_index % 2 == 0 else -0.16)
 	return pos
+
+
+# ------------------------------------------------------------------------------
+# View & turn presentation
+# ------------------------------------------------------------------------------
+
+## Outline the camera has to keep on screen: the slab plus the height of pieces at the edges.
+func get_frame_points() -> Array[Vector3]:
+	var half: Array = graph.layout["slab_half"]
+	var hx := float(half[0]) + 0.16
+	var hz := float(half[1]) + 0.16
+	var r := float(graph.layout["slab_corner_radius"]) * 0.45
+	var pts: Array[Vector3] = []
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			pts.append(Vector3(sx * hx, 0.0, sz * (hz - r)))
+			pts.append(Vector3(sx * (hx - r), 0.0, sz * hz))
+	return pts
+
+
+## The four corners of the area each home keeps free for its crew card.
+func get_card_corners(seat_idx: int) -> Array[Vector3]:
+	var sd := graph.get_seat(seat_idx)
+	var c: Array = sd["card_center"]
+	var h: Array = sd["card_half"]
+	var pts: Array[Vector3] = []
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			pts.append(Vector3(float(c[0]) + sx * float(h[0]), BASE_TOP_Y, float(c[1]) + sz * float(h[1])))
+	return pts
+
+
+func get_home_pads_center(seat_idx: int) -> Vector3:
+	var sum := Vector3.ZERO
+	for i in range(4):
+		sum += graph.get_base_slot_world_pos_3d(seat_idx, i, TILE_SIZE, BASE_TOP_Y)
+	return sum / 4.0
+
+
+func set_view_yaw(yaw: float) -> void:
+	view_yaw = yaw
+	for c in get_children():
+		if c is Node3D and c.has_meta("face_view"):
+			(c as Node3D).rotation.y = yaw
+
+
+func show_floor_dressing(on: bool) -> void:
+	_dressing.visible = on
+
+
+func set_active_seat(seat_idx: int) -> void:
+	_active_seat = seat_idx
+
+
+## Lights up the Vault Gate of a crew that is carrying loot it could bank there (-1 = none).
+func set_gate_ready(seat_idx: int) -> void:
+	_gate_ready_seat = seat_idx
+
+
+## Small callouts above highlighted tiles saying what landing there does.
+## tags: space id -> {"text": String, "color": Color}
+func set_destination_tags(tags: Dictionary) -> void:
+	if _tags_container == null:
+		return
+	for c in _tags_container.get_children():
+		c.queue_free()
+	for sid in tags.keys():
+		var lbl := Label3D.new()
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.pixel_size = 0.0085
+		lbl.font = UIStyle.get_display_font()
+		lbl.font_size = 46
+		lbl.outline_size = 16
+		lbl.outline_modulate = Color("#0B1024")
+		lbl.modulate = tags[sid]["color"]
+		lbl.text = String(tags[sid]["text"])
+		lbl.no_depth_test = true
+		lbl.render_priority = 26
+		lbl.outline_render_priority = 25
+		lbl.position = get_token_surface_pos(int(sid), 0, 0) + Vector3(0.0, 1.5, 0.0)
+		_tags_container.add_child(lbl)
 
 
 func raycast_board_plane(cam: Camera3D, screen_pos: Vector2, plane_y: float = TILE_TOP_Y) -> Vector3:

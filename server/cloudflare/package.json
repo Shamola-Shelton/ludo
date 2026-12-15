@@ -1,0 +1,15 @@
+{
+	"name": "ludo-heist-cloudflare",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "wrangler dev",
+		"dev:test": "wrangler dev --var TURN_SECONDS:3 --var OFFLINE_GRACE:0.3 --var BOT_PACE:0 --var QUICK_WAIT:4 --var EMPTY_ROOM_TTL:3 --var GOOGLE_KEYS_URL:http://127.0.0.1:8799/keys --var PAYMENTS_URL:http://127.0.0.1:8799/pay/",
+		"deploy": "wrangler deploy",
+		"wallet": "node test/wallet.mjs",
+		"parity": "node test/parity.mjs"
+	},
+	"devDependencies": {
+		"wrangler": "4.150.0"
+	}
+}

@@ -1,0 +1,16 @@
+{
+  "heists": [
+    {"id": "double_trouble", "title": "DOUBLE TROUBLE", "text": "Double loot all match, and a bigger target.",
+      "overrides": {"room": {"double_loot_round": 1, "banked_coin_win_target": 180}}},
+    {"id": "armed_robbery", "title": "ARMED ROBBERY", "text": "Every crew starts with two gadgets.",
+      "overrides": {"rules": {"starting_gadgets": 2}}},
+    {"id": "full_crew", "title": "FULL CREW", "text": "All four thieves start on the street.",
+      "overrides": {"rules": {"starting_deployed_tokens": 4}}},
+    {"id": "crown_rush", "title": "CROWN RUSH", "text": "The vault opens in round 3 and the crown keeps coming back.",
+      "overrides": {"room": {"grand_heist_announce_round": 2, "grand_heist_open_round": 3, "crown_return_rounds": 2, "banked_coin_win_target": 170}}},
+    {"id": "deep_pockets", "title": "DEEP POCKETS", "text": "Each thief can carry four items.",
+      "overrides": {"rules": {"token_carry_limit": 4}, "room": {"banked_coin_win_target": 170}}},
+    {"id": "gold_rush", "title": "GOLD RUSH", "text": "Gold bags are worth 30.",
+      "overrides": {"rules": {"treasure_values": {"gold_bag": 30, "diamond_chest": 30, "royal_treasure": 100}}, "room": {"banked_coin_win_target": 180}}}
+  ]
+}

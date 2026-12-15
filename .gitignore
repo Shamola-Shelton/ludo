@@ -14,3 +14,14 @@ __pycache__/
 *.pyc
 .DS_Store
 Thumbs.db
+
+# Cloudflare tools
+server/cloudflare/node_modules/
+server/cloudflare/.wrangler/
+server/cloudflare/.dev.vars
+
+# Android plugin for Firebase: build leftovers. The finished .aar in client/addons is kept.
+firebase/android/build/
+firebase/android/.gradle/
+firebase/android/local.properties
+client/android/

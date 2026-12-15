@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "1095545371292",
+    "project_id": "ludo-heist-game",
+    "storage_bucket": "ludo-heist-game.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1095545371292:android:db2326889e16123cefcb59",
+        "android_client_info": {
+          "package_name": "com.ludoheist.battleroyale"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1095545371292-s7gc42e1c2ht9hjk81g2f04o38edueq7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ludoheist.battleroyale",
+            "certificate_hash": "de02d73fbe1c967614c3266e3efb370d3b802b24"
+          }
+        },
+        {
+          "client_id": "1095545371292-6f0u7s1vvp183glq24kuef40umvscvgo.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCGIsOaIjAHKRHrUeXjr0vdpUZKFxdtJFM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1095545371292-6f0u7s1vvp183glq24kuef40umvscvgo.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

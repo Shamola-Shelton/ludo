@@ -5,14 +5,19 @@ extends Node3D
 ## with smooth facing rotation, glowing selection ring, 3D Shield hex-dome,
 ## 3D Smoke Bomb shroud, and a floating Carried-Loot bubble (loot icon + coin value).
 
-const FACE_CAMERA_YAW := PI * 0.25
-const MODEL_SCALE := 1.22
+const MODEL_SCALE := 1.3
+## The camera looks down steeply, so thieves lean back a little to keep their faces visible.
+const LEAN_BACK := deg_to_rad(-27.0)
 
 const SEAT_KEYS := ["blue", "green", "yellow", "red"]
 
 var token_id: int = -1
 var seat: int = 0
 var crew_color: Color = Color.WHITE
+var outfit: String = ""
+var _model: ThiefModel
+var _carrying := false
+var _symbol: Sprite3D
 
 var _visual_root: Node3D
 var _select_ring: MeshInstance3D
@@ -21,14 +26,14 @@ var _smoke_cloud: Node3D
 var _loot_bubble: Node3D
 var _loot_icon: Sprite3D
 var _loot_label: Label3D
-var _crown_beacon: MeshInstance3D  # gold light column: everyone can see who carries the crown
-var _crown_mat: StandardMaterial3D
+var _crown_glow: MeshInstance3D  # gold rays: everyone can see who carries the crown
 var _selectable: bool = false
 var _selected: bool = false
 var _pulse_time: float = 0.0
 
 
-func setup(p_token_id: int, p_seat: int, p_color: Color) -> void:
+func setup(p_token_id: int, p_seat: int, p_color: Color, p_outfit: String = "") -> void:
+	outfit = p_outfit
 	token_id = p_token_id
 	seat = p_seat
 	crew_color = p_color
@@ -37,34 +42,33 @@ func setup(p_token_id: int, p_seat: int, p_color: Color) -> void:
 
 func _build_mesh() -> void:
 	_visual_root = Node3D.new()
-	# Face the 45° diamond isometric camera by default
-	_visual_root.rotation.y = FACE_CAMERA_YAW
+	_visual_root.rotation.y = Board3DBuilder.view_yaw
 	add_child(_visual_root)
 
 	var crew_key := String(SEAT_KEYS[seat % SEAT_KEYS.size()])
-	var glb_model := ModelLibrary.instantiate_model("thief_" + crew_key)
-	if glb_model != null:
-		glb_model.scale = Vector3.ONE * MODEL_SCALE
-		_visual_root.add_child(glb_model)
-	else:
-		_build_fallback_mesh()
+	_model = ThiefModel.create(crew_key, outfit)
+	_model.scale = Vector3.ONE * MODEL_SCALE
+	_model.rotation.x = LEAN_BACK
+	_visual_root.add_child(_model)
 
 	# Translucent cyan 3D Shield Dome
 	_shield_dome = MeshInstance3D.new()
 	var dome_mesh := SphereMesh.new()
-	dome_mesh.radius = 0.56
-	dome_mesh.height = 1.12
-	dome_mesh.radial_segments = 12
-	dome_mesh.rings = 6
+	dome_mesh.radius = 0.72
+	dome_mesh.height = 1.5
+	dome_mesh.radial_segments = 24
+	dome_mesh.rings = 12
 	_shield_dome.mesh = dome_mesh
 	var shield_mat := StandardMaterial3D.new()
 	shield_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	shield_mat.albedo_color = Color(0.22, 0.86, 1.0, 0.34)
+	shield_mat.albedo_color = Color(0.45, 0.92, 1.0, 0.24)
 	shield_mat.emission_enabled = true
 	shield_mat.emission = Color(0.18, 0.82, 1.0)
-	shield_mat.emission_energy_multiplier = 1.8
+	shield_mat.emission_energy_multiplier = 0.35
+	shield_mat.rim_enabled = true
+	shield_mat.rim = 1.0
 	_shield_dome.material_override = shield_mat
-	_shield_dome.position = Vector3(0.0, 0.50, 0.0)
+	_shield_dome.position = Vector3(0.0, 0.62, 0.0)
 	_shield_dome.visible = false
 	_visual_root.add_child(_shield_dome)
 
@@ -88,14 +92,13 @@ func _build_mesh() -> void:
 
 	# Floating Carried-Loot bubble (kept on the token root so it never spins)
 	_loot_bubble = Node3D.new()
-	_loot_bubble.position = Vector3(0.0, 1.62, 0.0)
 	_loot_bubble.visible = false
 	add_child(_loot_bubble)
 	_loot_icon = Sprite3D.new()
 	_loot_icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_loot_icon.pixel_size = 0.0024
+	_loot_icon.pixel_size = 0.002
 	_loot_icon.position = Vector3(0.0, 0.0, 0.0)
-	_loot_icon.offset = Vector2(-80.0, 0.0)
+	_loot_icon.offset = Vector2(-95.0, 0.0)
 	_loot_icon.no_depth_test = true
 	_loot_icon.render_priority = 20
 	_loot_bubble.add_child(_loot_icon)
@@ -103,7 +106,7 @@ func _build_mesh() -> void:
 	_loot_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_loot_label.pixel_size = 0.009
 	_loot_label.font = UIStyle.get_display_font()
-	_loot_label.font_size = 56
+	_loot_label.font_size = 48
 	_loot_label.outline_size = 12
 	_loot_label.outline_modulate = Color("#3A2205")
 	_loot_label.modulate = Color("#FFE27A")
@@ -117,8 +120,8 @@ func _build_mesh() -> void:
 	# Emissive selection ring
 	_select_ring = MeshInstance3D.new()
 	var ring_mesh := TorusMesh.new()
-	ring_mesh.inner_radius = 0.36
-	ring_mesh.outer_radius = 0.47
+	ring_mesh.inner_radius = 0.43
+	ring_mesh.outer_radius = 0.56
 	_select_ring.mesh = ring_mesh
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.albedo_color = Color(1.0, 0.90, 0.28)
@@ -131,40 +134,22 @@ func _build_mesh() -> void:
 	_select_ring.visible = false
 	add_child(_select_ring)
 
-	# Crown carrier beacon (ruleset 1.2.0: the crown carrier is visibly marked to all players)
-	_crown_beacon = MeshInstance3D.new()
-	var beam := CylinderMesh.new()
-	beam.top_radius = 0.22
-	beam.bottom_radius = 0.42
-	beam.height = 3.2
-	beam.cap_top = false
-	beam.cap_bottom = false
-	_crown_beacon.mesh = beam
-	_crown_mat = StandardMaterial3D.new()
-	_crown_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_crown_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_crown_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_crown_mat.albedo_color = Color(1.0, 0.82, 0.2, 0.3)
-	_crown_beacon.material_override = _crown_mat
-	_crown_beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_crown_beacon.position = Vector3(0.0, 1.6, 0.0)
-	_crown_beacon.visible = false
-	add_child(_crown_beacon)
+	# Crown carrier marker (rules: the crown carrier is visibly marked to all players)
+	_crown_glow = VFX3D.make_ray_disc(Color("#FFC93C"), 1.7, 1.3)
+	_crown_glow.position = Vector3(0.0, 0.1, 0.0)
+	_crown_glow.visible = false
+	add_child(_crown_glow)
 
-
-func _build_fallback_mesh() -> void:
-	var body_mat := StandardMaterial3D.new()
-	body_mat.albedo_color = crew_color
-	body_mat.roughness = 0.34
-	var torso := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.18
-	cyl.bottom_radius = 0.28
-	cyl.height = 0.65
-	torso.mesh = cyl
-	torso.material_override = body_mat
-	torso.position = Vector3(0.0, 0.35, 0.0)
-	_visual_root.add_child(torso)
+	# Crew shape for colour-blind players (Settings > Crew symbols)
+	_symbol = Sprite3D.new()
+	_symbol.texture = Icons.get_icon("sym_" + crew_key)
+	_symbol.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_symbol.pixel_size = 0.0036
+	_symbol.no_depth_test = true
+	_symbol.render_priority = 12
+	_symbol.visible = SettingsStore.crew_symbols
+	add_child(_symbol)
+	face_view()
 
 
 func sync_status(carried_loot: Array, is_shielded: bool, is_smoked: bool) -> void:
@@ -172,6 +157,8 @@ func sync_status(carried_loot: Array, is_shielded: bool, is_smoked: bool) -> voi
 		_shield_dome.visible = is_shielded
 	if _smoke_cloud != null:
 		_smoke_cloud.visible = is_smoked
+	_carrying = not carried_loot.is_empty()
+	_rest_pose()
 	if _loot_bubble != null:
 		if carried_loot.is_empty():
 			_loot_bubble.visible = false
@@ -186,11 +173,14 @@ func sync_status(carried_loot: Array, is_shielded: bool, is_smoked: bool) -> voi
 			_loot_icon.texture = Icons.get_icon(best)
 			_loot_label.text = "%d" % total
 			_loot_bubble.visible = true
-	if _crown_beacon != null:
+	if _crown_glow != null:
 		var has_crown := carried_loot.has("royal_treasure")
-		_crown_beacon.visible = has_crown
+		_crown_glow.visible = has_crown
 		if _loot_label != null:
 			_loot_label.modulate = Color("#FFB020") if has_crown else Color("#FFE27A")
+
+
+const RING_GOLD := Color(1.0, 0.85, 0.22)
 
 
 func set_selectable(can_select: bool, is_selected: bool = false) -> void:
@@ -198,12 +188,26 @@ func set_selectable(can_select: bool, is_selected: bool = false) -> void:
 	_selected = is_selected
 	if _select_ring != null:
 		_select_ring.visible = can_select or is_selected
+		_set_ring_color(RING_GOLD)
+
+
+## Gadget aiming: a pulsing ring in the gadget's colour marks a thief as a valid target.
+func set_targeted(col: Color) -> void:
+	_selectable = true
+	_selected = false
+	if _select_ring != null:
+		_select_ring.visible = true
+		_set_ring_color(col)
+
+
+func _set_ring_color(col: Color) -> void:
+	var mat := _select_ring.material_override as StandardMaterial3D
+	mat.albedo_color = col
+	mat.emission = col
 
 
 func _process(delta: float) -> void:
 	_pulse_time += delta * 4.5
-	if _crown_beacon != null and _crown_beacon.visible:
-		_crown_mat.albedo_color.a = 0.22 + absf(sin(_pulse_time * 0.5)) * 0.18
 	if _smoke_cloud != null and _smoke_cloud.visible:
 		_smoke_cloud.rotation.y += delta * 1.4
 	if _shield_dome != null and _shield_dome.visible:
@@ -218,15 +222,25 @@ func _process(delta: float) -> void:
 		_visual_root.position.y = lerpf(_visual_root.position.y, 0.0, minf(1.0, delta * 12.0))
 
 
+func face_view() -> void:
+	_visual_root.rotation.y = Board3DBuilder.view_yaw
+	# Loot floats above the hat as seen on screen: up, and away from the viewer.
+	_symbol.position = Vector3(0.0, 0.25, 0.0) + Board3DBuilder._view_down() * 0.42
+	_loot_bubble.position = Vector3(0.0, 1.7, 0.0) - Board3DBuilder._view_down() * 0.42
+
+
 func animate_hop_path(points: Array[Vector3], hop_duration: float = 0.12) -> void:
 	if points.is_empty():
 		return
+	_model.mode = ThiefModel.Mode.CARRY if _carrying else ThiefModel.Mode.RUN
 	var tw := create_tween()
 	var prev := position
 	for pt in points:
 		var dir := Vector2(pt.x - prev.x, pt.z - prev.z)
 		if dir.length_squared() > 0.001:
-			var target_yaw := FACE_CAMERA_YAW + wrapf(atan2(dir.x, dir.y) - FACE_CAMERA_YAW, -PI, PI)
+			# Turn only part of the way into the run, so the face never leaves the viewer.
+			var turn := wrapf(atan2(dir.x, dir.y) - Board3DBuilder.view_yaw, -PI, PI)
+			var target_yaw := Board3DBuilder.view_yaw + clampf(turn, -1.1, 1.1)
 			tw.tween_property(_visual_root, "rotation:y", target_yaw, 0.04)
 		var mid := prev.lerp(pt, 0.5) + Vector3(0.0, 0.65, 0.0)
 		tw.tween_property(self, "position", mid, hop_duration * 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -236,16 +250,53 @@ func animate_hop_path(points: Array[Vector3], hop_duration: float = 0.12) -> voi
 		tw.tween_property(_visual_root, "scale", Vector3.ONE, 0.05)
 		tw.tween_callback(func() -> void: AudioManager.play_token_hop())
 		prev = pt
-	tw.tween_property(_visual_root, "rotation:y", FACE_CAMERA_YAW, 0.12)
+	tw.tween_property(_visual_root, "rotation:y", Board3DBuilder.view_yaw, 0.12)
 	await tw.finished
+	_rest_pose()
 
 
-func animate_eliminate() -> void:
+func _rest_pose() -> void:
+	if _model != null:
+		_model.mode = ThiefModel.Mode.CARRY if _carrying else ThiefModel.Mode.IDLE
+
+
+## Two jumps and a spin. Not awaited by the match: the next turn can start meanwhile.
+func celebrate() -> void:
+	_model.mode = ThiefModel.Mode.CHEER
 	var tw := create_tween()
-	tw.tween_property(_visual_root, "position:y", 1.25, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(_visual_root, "rotation:y", _visual_root.rotation.y + TAU, 0.22)
-	tw.parallel().tween_property(_visual_root, "scale", Vector3(0.05, 0.05, 0.05), 0.24)
+	for i in range(2):
+		tw.tween_property(_model, "position:y", 0.7, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		if i == 1:
+			tw.parallel().tween_property(_model, "rotation:y", TAU, 0.32)
+		tw.tween_property(_model, "position:y", 0.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		_model.rotation.y = 0.0
+		_rest_pose()
+	)
+
+
+## Sent flying: up and away from whoever hit them, flailing and shrinking out of sight.
+func animate_eliminate(hit_from: Vector3 = Vector3.INF) -> void:
+	var away := position - hit_from if hit_from != Vector3.INF else Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.05 else -Board3DBuilder._view_down()
+	_loot_bubble.visible = false
+	_symbol.visible = false
+	_model.mode = ThiefModel.Mode.FLAIL
+	var tw := create_tween()
+	tw.tween_property(_visual_root, "position", away * 1.4 + Vector3(0, 2.3, 0), 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_model, "rotation:z", TAU * 1.5, 0.5)
+	tw.tween_property(_visual_root, "position", away * 2.6 + Vector3(0, 0.6, 0), 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(_visual_root, "scale", Vector3.ONE * 0.05, 0.24)
 	await tw.finished
 	visible = false
-	_visual_root.position.y = 0.0
+	revive()
+
+
+## Undoes a knock-out (next match state, or a replay).
+func revive() -> void:
+	_visual_root.position = Vector3.ZERO
 	_visual_root.scale = Vector3.ONE
+	_model.rotation.z = 0.0
+	_symbol.visible = SettingsStore.crew_symbols
+	_rest_pose()

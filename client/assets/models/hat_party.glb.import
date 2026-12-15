@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://debqu1nc606q2"
-path="res://.godot/imported/vault_gate_arch.glb-8d0ef8572e51e6399e5e6416709a13e4.scn"
+uid="uid://rsdf71opcncg"
+path="res://.godot/imported/hat_party.glb-85474ea4523a83523fbd8beac2535797.scn"
 
 [deps]
 
-source_file="res://assets/models/vault_gate_arch.glb"
-dest_files=["res://.godot/imported/vault_gate_arch.glb-8d0ef8572e51e6399e5e6416709a13e4.scn"]
+source_file="res://assets/models/hat_party.glb"
+dest_files=["res://.godot/imported/hat_party.glb-85474ea4523a83523fbd8beac2535797.scn"]
 
 [params]
 

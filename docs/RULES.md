@@ -1,9 +1,26 @@
-# Ludo: Heist — Battle Royale · Rules (ruleset 1.2.0)
+# Ludo: Heist — Battle Royale · Rules (ruleset 1.6.0)
 
 This is the Phase 0 rules lock. It describes the rules **as the engine implements them**
 (`client/scripts/rules/RulesEngine.gd`, `BoardGraph.gd`). Tunable numbers live in
 `shared/ruleset-spec/ruleset_v1.json`; the board lives in `shared/ruleset-spec/board.json`.
 If this document and the engine disagree, that is a bug: fix one of them and add a test.
+
+**What changed in 1.6.0** (duels that finish):
+- The 1v1 win target is **100** instead of 110, so banking the crown wins a duel outright. In
+  simulation, duels that run out of rounds fell from 30% to 12% ([BALANCE.md](BALANCE.md)).
+
+**What changed in 1.5.0** (simpler middle, fairer crown):
+- A capture on the Royal Vault catches **every** rival there, like any other tile.
+- The crown is always worth 100. Only gold bags and diamond chests are doubled.
+- Double loot starts one round earlier: round 12 (4P) or round 10 (1v1).
+
+**What changed in 1.4.0** (4-player matches that end decisively):
+- **Double loot**: from round 13 (4P) or round 11 (1v1), banked loot is worth twice its value.
+
+**What changed in 1.3.0** (more turns with a real decision; numbers in [BALANCE.md](BALANCE.md)):
+- Each crew starts with **two** thieves on the board instead of one.
+- A thief deploys on a **5 or 6** instead of only a 6.
+- Under hideout upkeep (§9) a thief deploys on a **4, 5 or 6**.
 
 **What changed in 1.2.0:**
 - The Royal Vault is now a four-way junction instead of a forced stop.
@@ -23,9 +40,10 @@ If this document and the engine disagree, that is a bug: fix one of them and add
 | | Heist Duel (1v1) | Heist Battle Royale (4P) |
 |---|---|---|
 | Seats | Blue vs Yellow (opposite sides); Green and Red are sealed | Blue, Green, Yellow, Red |
-| Win target (banked coins) | 110 | 140 |
+| Win target (banked coins) | 100 | 140 |
 | Round cap | 16 | 18 |
 | Grand Heist announced / opens | round 4 / round 6 | round 5 / round 7 |
+| Double loot from | round 10 | round 12 |
 | Max gold bags / diamond chests / gadget crates on the board | 2 / 2 / 2 | 4 / 4 / 4 |
 
 Turn order is clockwise by seat: Blue → Green → Yellow → Red (1v1: Blue → Yellow).
@@ -51,7 +69,7 @@ its Deploy Tile to its own Vault Gate. Tests enforce both properties.
 
 ## 3. Setup
 
-Each crew has 4 thieves. One starts on its Deploy Tile and three wait in the hideout
+Each crew has 4 thieves. Two start on its Deploy Tile and two wait in the hideout
 (base). The board starts with gold bags, diamond chests and gadget crates up to the
 format's caps. Each crate holds one random gadget, drawn evenly from all four types, so
 no seat is favoured.
@@ -68,7 +86,7 @@ any bonus rolls.
 2. **Roll one die.**
 3. **Move one thief** by **exactly** the roll. The game shows every legal destination
    before you choose, and the route is fixed before the move animation starts.
-   - **Deploy**: a roll of **6** moves a hideout thief onto your Deploy Tile.
+   - **Deploy**: a roll of **5 or 6** moves a hideout thief onto your Deploy Tile.
    - **Loop**: clockwise only, never backwards.
    - **Entering a lane**: a move that passes through or starts on *any* Vault Gate may turn
      into that lane. Inside a lane, the thief always heads inward.
@@ -99,8 +117,7 @@ any bonus rolls.
   and continues clockwise on the loop.
 
 **Capture on the centre**
-- An ordinary capture on 48 eliminates **at most one** rival thief. The attacker chooses
-  which one, and the other rivals stay on the space.
+- An ordinary capture on 48 eliminates **every** rival thief there, the same as on any other tile.
 - Gadget attacks follow their normal rules there.
 - The victim's loot drops and is resolved normally (§7).
 
@@ -109,7 +126,7 @@ any bonus rolls.
 | Location | Ordinary capture | Gadget attacks | Treasure |
 |---|---|---|---|
 | Outer loop and lanes | every rival thief on the space | yes | collected on landing |
-| Royal Vault (48) | one rival thief, attacker's choice | yes | Grand Heist crown |
+| Royal Vault (48) | all rival thieves present | yes | Grand Heist crown |
 | Deploy Tiles | none | yes | normal rules |
 
 - A captured thief is eliminated permanently and drops everything it carried on that
@@ -140,6 +157,9 @@ any bonus rolls.
   (passing through it or ending on it), all of its loot is banked automatically and the
   thief keeps moving. A rival's gate does nothing. Starting a move on your own gate does
   not count; the gate must be in the path.
+- **Double loot**: from the round in §1 to the end of the match, gold bags and diamond
+  chests pay twice their value when banked. The crown always pays 100. The start of these rounds is announced. Only
+  banking is doubled: carried loot and the "total collected" tie-breaker keep face value.
 - Banked coins are safe for the rest of the match, even if the crew is later eliminated.
 - **Respawns**: at the start of every round, empty treasure and crate pads that no thief is
   standing on are refilled, up to the format's caps. *Open for playtesting:* whether
@@ -172,7 +192,7 @@ holds 2 gadgets, the crate stays where it is. For when gadgets can be used, see 
 
 If a crew starts its turn with **no thieves on the board** but some still in the hideout:
 - it loses **10 banked coins** (never below 0), and
-- it may deploy on a **5 or 6** that turn.
+- it may deploy on a **4, 5 or 6** that turn.
 
 ## 10. Grand Heist
 
@@ -184,7 +204,7 @@ If a crew starts its turn with **no thieves on the board** but some still in the
   and the crown icon in its loot bubble. The carrier can still be targeted, and its crew
   can still use gadgets.
 - If the carrier is eliminated, the crown drops where it fell and anyone can take it.
-- Banking the crown through your own gate adds 100 coins at once and ends the Grand Heist.
+- Banking the crown through your own gate adds 100 coins at once (also in a double-loot round) and ends the Grand Heist.
 - There is only ever one crown, and it can't be duplicated (a test checks every action).
 
 ## 11. Match end
@@ -202,27 +222,31 @@ in order:
 
 Eliminated crews **are** ranked at the round cap, using the coins they had banked.
 
-## 12. Fairness and online play (requirements for Phases 7–8)
+## 12. Fairness and online play
 
-The offline build already meets the first two of these. The rest are requirements for
-the server:
 - All seats start in equivalent conditions: rotational symmetry and equal routes to each
-  crew's own gate are tested.
+  crew's own gate are tested. Moving first is still worth a little (54% in 1v1 bot matches),
+  so online matches deal the seats at random.
 - Gadget crates draw evenly from all four gadget types.
-- Dice are rolled and checked **on the server**. The client never decides a roll.
+- Online, dice are rolled and every action is checked **on the server**, with this same engine.
 - 1v1 and 4P are balanced separately (separate targets, caps and spawn limits).
-- A disconnected player gets a limited reconnection window. If they don't return in time, a
-  bot takes over (or they forfeit, depending on the room's timeout policy).
-- A reconnecting player always receives the full authoritative state from the server.
+- A disconnected player's crew waits 8 seconds, then a bot plays it until they return. A
+  returning player always gets the full state from the server. Details: [ONLINE.md](ONLINE.md).
+
+### Weekly heists
+
+Each week one entry of `client/data/weekly_heists.json` changes a rule or two for the
+separate Weekly Heist mode: for example double loot all match, four items per thief, or a
+crown that comes back after being banked. Everything else in this document still applies.
 
 ## 13. Decisions made in the rules lock
 
 | Question | Decision |
 |---|---|
-| Starting position | 1 thief deployed, 3 in the hideout |
-| Deploy value | 6 only (5 or 6 under hideout upkeep) |
+| Starting position | 2 thieves deployed, 2 in the hideout |
+| Deploy value | 5 or 6 (4, 5 or 6 under hideout upkeep) |
 | Repeated 6s | bonus roll on each 6, but the 3rd in a row is forfeited |
-| Several rivals on the landing space | all are captured, except on the Royal Vault (one, attacker's choice) |
+| Several rivals on the landing space | all are captured, on the Royal Vault too |
 | Centre | four-way junction; exact landing stops, leftover steps exit by another lane |
 | Lane access | any crew may use any lane |
 | Banking trigger | own Vault Gate is anywhere in the move path |

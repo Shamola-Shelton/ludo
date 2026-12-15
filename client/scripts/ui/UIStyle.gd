@@ -18,22 +18,54 @@ const TEXT_PRIMARY := Color(0.98, 0.99, 1.0, 1.0)
 const TEXT_MUTED := Color(0.74, 0.8, 0.92, 1.0)
 const OUTLINE := Color("#10131F")
 
+## Large text setting (SettingsStore.large_text).
+static var text_scale := 1.0
+
 static var _display_font: Font = null
+static var _body_font: Font = null
 
 
+## Chunky face for titles, buttons and numbers (bundled, so every device looks the same).
 static func get_display_font() -> Font:
 	if _display_font == null:
-		var sf := SystemFont.new()
-		sf.font_names = PackedStringArray(["Fredoka", "Lilita One", "Baloo 2", "Arial Rounded MT Bold", "Nunito", "Trebuchet MS", "Segoe UI", "Roboto", "sans-serif"])
-		sf.font_weight = 900
-		sf.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
-		_display_font = sf
+		_display_font = load("res://assets/fonts/LilitaOne-Regular.ttf")
 	return _display_font
+
+
+## Rounded face for sentences.
+static func get_body_font() -> Font:
+	if _body_font == null:
+		var fv := FontVariation.new()
+		fv.base_font = load("res://assets/fonts/Fredoka.ttf")
+		fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("weight"): 500}
+		_body_font = fv
+	return _body_font
+
+
+static func style_body(lbl: Label, font_size: int = 28, color: Color = TEXT_PRIMARY) -> void:
+	lbl.add_theme_font_override("font", get_body_font())
+	lbl.add_theme_font_size_override("font_size", int(font_size * text_scale))
+	lbl.add_theme_color_override("font_color", color)
+
+
+## Square button with a drawn glyph (res://assets/ui/icons/ui_*.png).
+static func make_icon_button(icon_name: String, size: float = 84.0) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(size, size)
+	b.icon = Icons.get_icon(icon_name)
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	style_button(b, Color("#2C3A66"), false, 22)
+	return b
+
+
+static func set_sound_icon(btn: Button) -> void:
+	btn.icon = Icons.get_icon("ui_sound_on" if SettingsStore.sfx_enabled else "ui_sound_off")
 
 
 static func style_label(lbl: Label, font_size: int = 26, color: Color = TEXT_PRIMARY, outline: int = 5) -> void:
 	lbl.add_theme_font_override("font", get_display_font())
-	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_font_size_override("font_size", int(font_size * text_scale))
 	lbl.add_theme_color_override("font_color", color)
 	lbl.add_theme_color_override("font_outline_color", OUTLINE)
 	lbl.add_theme_constant_override("outline_size", outline)
@@ -137,132 +169,131 @@ static func _circle_style(fill: Color, border: Color, border_w: int, radius: int
 	return sb
 
 
-static func make_crew_card(seat_key: String, col: Color, _right_side: bool) -> Control:
-	## Corner crew card: round avatar + banked coins, carried loot, 4 token pips.
-	var root := HBoxContainer.new()
-	root.add_theme_constant_override("separation", -34)
+## Crew card that sits inside the crew's home on the board: avatar, banked coins with a
+## progress bar to the win target, carried loot and held gadgets. The card has a fixed design
+## size; the match screen scales it to the home's on-screen size.
+const CARD_WIDE := Vector2(320, 184)
+const CARD_TALL := Vector2(212, 300)
+
+
+static func make_crew_card(seat_key: String, col: Color, tall: bool) -> Control:
+	var root := PanelContainer.new()
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.custom_minimum_size = CARD_TALL if tall else CARD_WIDE
+	root.size = root.custom_minimum_size
+	var style := make_panel_style(Color(0.05, 0.07, 0.16, 0.74), Color(1, 1, 1, 0.16), 26, 4, 4, 12, 8)
+	style.shadow_size = 0
+	root.add_theme_stylebox_override("panel", style)
 
-	var av_wrap := Control.new()
-	av_wrap.custom_minimum_size = Vector2(132, 150)
-	av_wrap.z_index = 1
-	av_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(av_wrap)
+	var box := BoxContainer.new()
+	box.vertical = tall
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 4 if tall else 12)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(box)
 
-	var glow := Panel.new()
-	glow.position = Vector2(-8, -8)
-	glow.size = Vector2(148, 148)
-	glow.add_theme_stylebox_override("panel", _circle_style(Color(CYAN_GLOW, 0.25), CYAN_GLOW, 6, 74))
-	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	glow.visible = false
-	av_wrap.add_child(glow)
-
-	var ring := Panel.new()
-	ring.position = Vector2.ZERO
-	ring.size = Vector2(132, 132)
-	ring.add_theme_stylebox_override("panel", _circle_style(col.lightened(0.3), col.darkened(0.35), 6, 66))
+	var av_col := VBoxContainer.new()
+	av_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	av_col.add_theme_constant_override("separation", -8)
+	av_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(av_col)
+	var ring := PanelContainer.new()
+	ring.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var ring_style := _circle_style(col.darkened(0.2), Color.WHITE, 5, 60)
+	ring_style.set_content_margin_all(5)
+	ring.add_theme_stylebox_override("panel", ring_style)
 	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	av_wrap.add_child(ring)
-
-	var av := TextureRect.new()
-	av.texture = Icons.avatar(seat_key)
-	av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	av.position = Vector2(6, 6)
-	av.size = Vector2(120, 120)
-	av.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	av_wrap.add_child(av)
-
-	var tag := Label.new()
-	tag.text = "ACTIVE"
-	tag.position = Vector2(0, 112)
-	tag.size = Vector2(132, 34)
-	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	style_label(tag, 22, CYAN_GLOW, 7)
-	tag.add_theme_color_override("font_outline_color", Color("#06303A"))
-	av_wrap.add_child(tag)
-
-	var info := PanelContainer.new()
-	info.custom_minimum_size = Vector2(300, 0)
-	info.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var info_style := make_panel_style(col.darkened(0.12), col.darkened(0.5), 20, 4, 9, 18, 8)
-	info_style.content_margin_left = 48
-	info.add_theme_stylebox_override("panel", info_style)
-	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info.position.y = 10
-	root.add_child(info)
+	av_col.add_child(ring)
+	var av := Icons.make_rect("avatar_" + seat_key, Vector2(98, 98))
+	ring.add_child(av)
+	var who := Label.new()
+	who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	style_label(who, 24, TEXT_PRIMARY, 8)
+	av_col.add_child(who)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 0)
-	info.add_child(vb)
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 5)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(vb)
 
 	var row1 := HBoxContainer.new()
-	row1.add_theme_constant_override("separation", 8)
+	row1.add_theme_constant_override("separation", 5)
 	vb.add_child(row1)
-	row1.add_child(Icons.make_rect("coin", Vector2(50, 50)))
+	row1.add_child(Icons.make_rect("coin", Vector2(38, 38)))
 	var banked := Label.new()
-	style_label(banked, 44, TEXT_PRIMARY, 8)
+	style_label(banked, 46, TEXT_PRIMARY, 8)
 	row1.add_child(banked)
 	var target := Label.new()
 	target.size_flags_vertical = Control.SIZE_SHRINK_END
-	style_label(target, 20, Color(1, 1, 1, 0.75), 5)
+	style_label(target, 22, Color(1, 1, 1, 0.7), 5)
 	row1.add_child(target)
 
-	var row2 := HBoxContainer.new()
-	row2.add_theme_constant_override("separation", 6)
-	vb.add_child(row2)
-	row2.add_child(Icons.make_rect("gold_bag", Vector2(34, 34)))
-	var carried := Label.new()
-	style_label(carried, 22, Color("#FFE27A"), 6)
-	row2.add_child(carried)
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(0, 16)
+	bar.show_percentage = false
+	bar.add_theme_stylebox_override("background", _bar_style(Color(0, 0, 0, 0.55)))
+	bar.add_theme_stylebox_override("fill", _bar_style(GOLD))
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(bar)
 
-	var pips_row := HBoxContainer.new()
-	pips_row.add_theme_constant_override("separation", 7)
-	vb.add_child(pips_row)
-	var pips: Array = []
-	for _i in range(4):
-		var pip := Panel.new()
-		pip.custom_minimum_size = Vector2(22, 22)
-		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pips_row.add_child(pip)
-		pips.append(pip)
-	var bot := Label.new()
-	bot.text = "  BOT"
-	style_label(bot, 18, Color(1, 1, 1, 0.8), 5)
-	pips_row.add_child(bot)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 3)
+	row2.custom_minimum_size = Vector2(0, 38)
+	vb.add_child(row2)
+	var bag := Icons.make_rect("gold_bag", Vector2(34, 34))
+	row2.add_child(bag)
+	var carried := Label.new()
+	carried.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	style_label(carried, 27, Color("#FFE27A"), 6)
+	row2.add_child(carried)
+	var gadgets: Array = []
+	for _i in range(2):
+		var g := Icons.make_rect("", Vector2(36, 36))
+		row2.add_child(g)
+		gadgets.append(g)
 
 	root.set_meta("refs", {
-		"glow": glow, "ring": ring, "avatar": av, "tag": tag, "info": info,
-		"banked": banked, "target": target, "carried": carried, "pips": pips, "bot": bot,
-		"col": col,
+		"root": root, "style": style, "ring_style": ring_style, "avatar": av, "who": who, "banked": banked,
+		"target": target, "bar": bar, "bag": bag, "carried": carried, "gadgets": gadgets, "col": col,
 	})
 	return root
 
 
+static func _bar_style(col: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(8)
+	return sb
+
+
 static func update_crew_card(refs: Dictionary, data: Dictionary) -> void:
-	var col: Color = refs["col"]
 	var alive := bool(data.get("alive", true))
 	var active := bool(data.get("active", false))
-	(refs["banked"] as Label).text = str(int(data.get("banked", 0)))
-	(refs["target"] as Label).text = "/%d" % int(data.get("target", 140))
+	var target := maxi(1, int(data.get("target", 140)))
 	var carried := int(data.get("carried", 0))
-	(refs["carried"] as Label).text = "CARRYING %d" % carried if carried > 0 else "carrying 0"
-	(refs["carried"] as Label).modulate.a = 1.0 if carried > 0 else 0.55
-	(refs["glow"] as Panel).visible = active
-	(refs["tag"] as Label).visible = active
-	(refs["bot"] as Label).visible = bool(data.get("is_bot", false))
-	var toks := int(data.get("tokens", 4))
-	var pips: Array = refs["pips"]
-	for i in range(pips.size()):
-		var on := i < toks
-		(pips[i] as Panel).add_theme_stylebox_override("panel", _circle_style(
-			col.lightened(0.35) if on else Color(0.06, 0.08, 0.13, 0.75),
-			Color.WHITE if on else Color(0.0, 0.0, 0.0, 0.35), 3, 11))
-	var info := refs["info"] as PanelContainer
-	var st := info.get_theme_stylebox("panel") as StyleBoxFlat
-	st.border_color = CYAN_GLOW if active else col.darkened(0.5)
-	var root_mod := Color(1, 1, 1, 1) if alive else Color(0.55, 0.55, 0.6, 0.75)
-	info.modulate = root_mod
-	(refs["avatar"] as TextureRect).modulate = root_mod
-	if not alive:
-		(refs["carried"] as Label).text = "ELIMINATED"
+	(refs["who"] as Label).text = String(data.get("who", ""))
+	(refs["banked"] as Label).text = str(int(data.get("banked", 0)))
+	(refs["target"] as Label).text = "/%d" % target
+	(refs["bar"] as ProgressBar).max_value = target
+	(refs["bar"] as ProgressBar).value = mini(target, int(data.get("banked", 0)))
+	(refs["bag"] as Control).visible = carried > 0 and alive
+	(refs["carried"] as Label).text = "OUT" if not alive else ("+%d" % carried if carried > 0 else "")
+	var held: Array = data.get("gadgets", [])
+	for i in range(2):
+		(refs["gadgets"][i] as TextureRect).texture = Icons.get_icon(String(held[i])) if i < held.size() and alive else null
+	(refs["style"] as StyleBoxFlat).border_color = Color.WHITE if active else Color(1, 1, 1, 0.16)
+	(refs["ring_style"] as StyleBoxFlat).border_color = GOLD if active else Color(1, 1, 1, 0.85)
+	(refs["root"] as Control).modulate = Color.WHITE if alive else Color(0.6, 0.6, 0.66, 0.85)
+
+
+## Shrinks a one-line label until its (translated) text fits. Labels only ever get smaller than
+## the size they were styled with.
+static func fit_width(lbl: Label, width: float) -> void:
+	if not lbl.has_meta("full_size"):
+		lbl.set_meta("full_size", lbl.get_theme_font_size("font_size"))
+	var full: int = lbl.get_meta("full_size")
+	var w := lbl.get_theme_font("font").get_string_size(lbl.tr(lbl.text), HORIZONTAL_ALIGNMENT_LEFT, -1, full).x
+	w += lbl.get_theme_constant("outline_size")
+	lbl.add_theme_font_size_override("font_size", int(full * minf(1.0, width / maxf(1.0, w))))

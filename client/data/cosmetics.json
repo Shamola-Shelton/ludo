@@ -1,0 +1,38 @@
+{
+  "outfit": [
+    {"id": "beanie", "name": "CLASSIC BEANIE", "price": 0},
+    {"id": "party", "name": "PARTY HAT", "price": 200},
+    {"id": "top_hat", "name": "TOP HAT", "price": 350},
+    {"id": "horns", "name": "LITTLE DEVIL", "price": 500},
+    {"id": "propeller", "name": "PROPELLER CAP", "price": 650},
+    {"id": "halo", "name": "INNOCENT HALO", "price": 800},
+    {"id": "antenna", "name": "SPACE ANTENNA", "price": 1000},
+    {"id": "king", "name": "KING OF THIEVES", "price": 2000},
+    {"id": "chef", "name": "SAFE-COOKER", "price": 450},
+    {"id": "wizard", "name": "LOCK WIZARD", "price": 1200},
+    {"id": "viking", "name": "VAULT VIKING", "price": 1600},
+    {"id": "fedora", "name": "MASTER DETECTIVE", "price": -1, "from": "starter_pack"},
+    {"id": "gold_fedora", "name": "GOLDEN FEDORA", "price": -1, "from": "premium"}
+  ],
+  "dice": [
+    {"id": "ivory", "name": "IVORY", "price": 0, "body": "#F4F0E4", "pip": "#1C2038"},
+    {"id": "ruby", "name": "RUBY", "price": 200, "body": "#D92F3A", "pip": "#FFF4D8"},
+    {"id": "midnight", "name": "MIDNIGHT", "price": 300, "body": "#222A52", "pip": "#FFC93C"},
+    {"id": "jade", "name": "JADE", "price": 400, "body": "#1FA67A", "pip": "#F2FFE9"},
+    {"id": "gold", "name": "SOLID GOLD", "price": 1200, "body": "#F2B01E", "pip": "#5A2E04"},
+    {"id": "bubblegum", "name": "BUBBLEGUM", "price": 350, "body": "#FF7FB6", "pip": "#FFFFFF"},
+    {"id": "ocean", "name": "DEEP OCEAN", "price": 500, "body": "#1769C9", "pip": "#BFF4FF"},
+    {"id": "amethyst", "name": "AMETHYST", "price": 800, "body": "#6E32B8", "pip": "#FFE27A"},
+    {"id": "master", "name": "MASTER THIEF", "price": -1, "from": "premium", "body": "#14100A", "pip": "#FFC93C"}
+  ],
+  "theme": [
+    {"id": "vault", "name": "THE VAULT", "price": 0, "floor_a": "#13193A", "floor_b": "#171F41", "line": "#252F5C", "glow": "#33458C", "slab": "#1B2650", "trim": "#F2B01E"},
+    {"id": "casino", "name": "CASINO NIGHT", "price": 450, "floor_a": "#4A0F1C", "floor_b": "#5A1424", "line": "#8A2A3A", "glow": "#A33A2C", "slab": "#26101C", "trim": "#FFC93C"},
+    {"id": "jungle", "name": "JUNGLE TEMPLE", "price": 600, "floor_a": "#0F3326", "floor_b": "#13402E", "line": "#22614A", "glow": "#2E8054", "slab": "#20332B", "trim": "#C9A24A"},
+    {"id": "arctic", "name": "ARCTIC BANK", "price": 750, "floor_a": "#2A5A80", "floor_b": "#31668E", "line": "#5F9CC4", "glow": "#8FCDEB", "slab": "#24466A", "trim": "#E6F3FA"},
+    {"id": "neon", "name": "NEON CITY", "price": 1000, "floor_a": "#1B0D33", "floor_b": "#231143", "line": "#B02BD6", "glow": "#5A22A8", "slab": "#170F2E", "trim": "#27E0E8"},
+    {"id": "candy", "name": "CANDY FACTORY", "price": 850, "floor_a": "#5C2A55", "floor_b": "#6B3163", "line": "#A85A98", "glow": "#D873B4", "slab": "#4A2348", "trim": "#FFD1E8"},
+    {"id": "desert", "name": "DESERT TOMB", "price": 1200, "floor_a": "#6B4A22", "floor_b": "#795528", "line": "#A97C3F", "glow": "#C9963F", "slab": "#4E3517", "trim": "#35C9B5"},
+    {"id": "palace", "name": "GOLDEN PALACE", "price": -1, "from": "premium", "floor_a": "#171208", "floor_b": "#1F180B", "line": "#7A5A1B", "glow": "#B98A22", "slab": "#2A1F0C", "trim": "#FFD34D"}
+  ]
+}

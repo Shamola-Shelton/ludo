@@ -1,0 +1,8 @@
+; The game server needs no window, sound or autoloads, so it has its own tiny project file.
+config_version=5
+
+[application]
+
+config/name="Ludo Heist Server"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="ludo-heist-server"

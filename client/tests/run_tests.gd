@@ -4,7 +4,8 @@ extends SceneTree
 ## Covers: board.json 4-fold symmetry, Vault Gate fairness + geometry, every dice value on every tile,
 ## deploy rules, turn manager (bonus/forfeit/pass/out-of-phase), survival + round-cap tie-breakers, safe zones, treasure banking (own-gate only, steals,
 ## capacity, crown drop/reclaim), a per-action treasure ledger audit, all 4 gadgets & interaction matrix,
-## anti-turtling upkeep, Grand Heist lifecycle, shared JSON contract vectors, and 2,000 bot matches.
+## anti-turtling upkeep, Grand Heist lifecycle, shared JSON contract vectors, double loot, weekly heists, state round trips, the profile and
+## shop, translations, and 2,000 bot matches.
 
 var _passed: int = 0
 var _failed: int = 0
@@ -15,7 +16,7 @@ func _init() -> void:
 	_test_board_symmetry_and_safe_zones()
 	_test_board_rotational_symmetry_and_vault_fairness()
 	_test_movement_all_dice_values_property()
-	_test_deploy_only_on_six()
+	_test_deploy_roll_values()
 	_test_turn_manager_rules()
 	_test_survival_victory()
 	_test_round_cap_tiebreakers()
@@ -30,9 +31,18 @@ func _init() -> void:
 	_test_capture_steals_loot_up_to_capacity()
 	_test_royal_treasure_drop_and_reclaim()
 	_test_gadget_interaction_matrix()
+	_test_gadget_attack_defence_matrix()
+	_test_gadget_edge_cases()
 	_test_anti_turtling_upkeep_and_emergency_deploy()
 	_test_grand_heist_lifecycle()
 	_test_shared_json_contract_vectors()
+	_test_double_loot()
+	_test_crown_return()
+	_test_state_round_trip()
+	_test_weekly_heists()
+	_test_profile_and_shop()
+	_test_translations()
+	_test_lessons()
 	# `-- --quick` runs 50 sims per format for fast iteration; CI runs the full 1,000.
 	var sims := 50 if OS.get_cmdline_user_args().has("--quick") else 1000
 	_simulate_matches(2, sims)
@@ -127,7 +137,13 @@ func _test_board_geometry_matches_topology() -> void:
 	for sid in g.nodes.keys():
 		for l in g.nodes[sid]["links"]:
 			var d := g.get_layout_pos(int(sid)).distance_to(g.get_layout_pos(int(l)))
-			var limit := 2.2 if (int(sid) == g.center_space_id or int(l) == g.center_space_id) else 1.05  # centre dais is ~2.8 tiles wide
+			# The centre dais is tall, so its N/S neighbours sit further away than its E/W ones.
+			# North/south lanes cover the long axis with 3 tiles, so those tiles are 1.6 long.
+			var limit := 1.4
+			if int(sid) == g.center_space_id or int(l) == g.center_space_id:
+				limit = 2.8
+			elif int(sid) >= 36 and int(l) >= 36:
+				limit = 1.65
 			_expect(d > 0.85 and d < limit, "Tiles %d and %d must be visually adjacent (dist %.2f)" % [int(sid), int(l), d])
 	for seat in range(4):
 		for slot in range(4):
@@ -362,14 +378,20 @@ func _test_movement_all_dice_values_property() -> void:
 	_expect(exit_six.size() == 1 and int(exit_six[0]["destination"]) == 2, "38 outward with a 6 exits the lane and continues clockwise to 2")
 
 
-func _test_deploy_only_on_six() -> void:
+func _empty_board(st: MatchState, seat: int) -> void:
+	for t in st.players[seat]["tokens"]:
+		if int(t["space_id"]) != BoardGraph.ELIMINATED_SPACE:
+			t["space_id"] = BoardGraph.HOME_BASE_SPACE
+
+
+func _test_deploy_roll_values() -> void:
 	var eng := RulesEngine.create_default(91)
 	for roll in range(1, 7):
 		var st := eng.create_match(2, [0, 2])
 		eng.roll_dice(st, roll)
 		var deploys := eng.get_legal_moves(st).filter(func(m: Dictionary) -> bool: return String(m["type"]) == "deploy")
-		if roll == 6:
-			_expect(deploys.size() == 3, "Roll 6 lets each of the 3 base tokens deploy")
+		if roll >= 5:
+			_expect(deploys.size() == 2, "Roll %d lets each of the 2 base tokens deploy" % roll)
 		else:
 			_expect(deploys.is_empty(), "Roll %d cannot deploy while a token is on the board" % roll)
 
@@ -384,7 +406,7 @@ func _test_turn_manager_rules() -> void:
 	# 1. No legal moves -> turn passes to the next seat
 	var st := eng.create_match(2, [0, 2])
 	st.board_treasures.clear()
-	st.players[0]["tokens"][0]["space_id"] = BoardGraph.HOME_BASE_SPACE
+	_empty_board(st, 0)
 	var evs := eng.roll_dice(st, 3)
 	_expect(evs.any(func(e: Dictionary) -> bool: return String(e["type"]) == "NO_LEGAL_MOVES"), "NO_LEGAL_MOVES emitted when nothing can move")
 	_expect(st.get_current_seat() == 2 and st.phase == MatchState.TurnPhase.AWAITING_ROLL, "Turn passes to Yellow after no legal moves")
@@ -530,7 +552,7 @@ func _test_royal_vault_junction_and_capture() -> void:
 	eng.apply_move(st, _find_move(eng, st, int(b0["id"]), 48))
 	_expect((b0["carried_loot"] as Array).has("royal_treasure") and st.grand_heist_state == "claimed", "Landing exactly on the Royal Vault claims the crown")
 
-	# Centre capture: 3 rivals on 48 -> one legal move per victim; only the chosen one falls.
+	# The middle follows the same rule as any other space: everyone standing there is caught.
 	st = eng.create_match(4, [0, 1, 2, 3])
 	st.board_treasures.clear()
 	st.board_gadgets.clear()
@@ -545,19 +567,14 @@ func _test_royal_vault_junction_and_capture() -> void:
 	b0["spoke_dir"] = "inward"
 	eng.roll_dice(st, 2)
 	var to_center := eng.get_legal_moves(st).filter(func(m: Dictionary) -> bool: return int(m["token_id"]) == int(b0["id"]) and int(m["destination"]) == 48)
-	_expect(to_center.size() == 3 and to_center.all(func(m: Dictionary) -> bool: return (m["would_capture"] as Array).size() == 1), "Landing on a crowded Royal Vault offers one capture choice per rival")
-	var pick := -1
-	var legal := eng.get_legal_moves(st)
-	for i in range(legal.size()):
-		if int(legal[i]["destination"]) == 48 and (legal[i]["would_capture"] as Array).has(victims[1]):
-			pick = i
-	var evs := eng.apply_move(st, pick)
+	_expect(to_center.size() == 1 and (to_center[0]["would_capture"] as Array).size() == 3, "Landing on a crowded Royal Vault is one move that catches everybody")
+	var evs := eng.apply_move(st, _find_move(eng, st, int(b0["id"]), 48))
 	var dead := 0
 	for vid in victims:
 		if int(st.tokens_by_id[vid]["space_id"]) == BoardGraph.ELIMINATED_SPACE:
 			dead += 1
-	_expect(dead == 1 and int(st.tokens_by_id[victims[1]]["space_id"]) == BoardGraph.ELIMINATED_SPACE, "Royal Vault capture eliminates only the chosen rival")
-	_expect((b0["carried_loot"] as Array).has("diamond_chest"), "Attacker collects the chosen rival's dropped loot")
+	_expect(dead == 3, "Royal Vault capture eliminates every rival there")
+	_expect((b0["carried_loot"] as Array).has("diamond_chest"), "Attacker collects the dropped loot")
 	_expect(evs.any(func(e: Dictionary) -> bool: return String(e["type"]) == "BONUS_ROLL"), "Royal Vault capture still grants the capture bonus roll")
 
 	# Everywhere else a landing still captures every rival on the space.
@@ -672,6 +689,7 @@ func _audit_ledger(before: Dictionary, after: Dictionary, events: Array[Dictiona
 	## Treasure is only created by spawns and only leaves play by banking (or upkeep on banked coins).
 	var spawned := 0
 	var banked := 0
+	var delivered := 0  # the same loot at face value; double rounds pay more than this
 	var upkeep := 0
 	for e in events:
 		match String(e["type"]):
@@ -679,9 +697,11 @@ func _audit_ledger(before: Dictionary, after: Dictionary, events: Array[Dictiona
 				spawned += eng.get_treasure_value(String(e["item"]))
 			"LOOT_BANKED":
 				banked += int(e["coins"])
+				for item in e["items"]:
+					delivered += eng.get_treasure_value(String(item))
 			"UPKEEP_PENALTY":
 				upkeep += int(e["coins_lost"])
-	var ok := int(after["loose"]) == int(before["loose"]) + spawned - banked
+	var ok := int(after["loose"]) == int(before["loose"]) + spawned - delivered
 	ok = ok and int(after["secured"]) == int(before["secured"]) + banked - upkeep
 	ok = ok and int(after["crowns"]) <= 1
 	if not ok:
@@ -755,20 +775,197 @@ func _test_gadget_interaction_matrix() -> void:
 	_expect(int(y2["space_id"]) == 6 and not bool(y2["shielded"]), "Shield blocks Dynamite and shatters")
 
 
+## Phase 4: every attack against every defence. 4P so the target's Smoke is still active when
+## Dynamite detonates (Blue places, Green's turn passes, the charge goes off before Yellow moves).
+func _test_gadget_attack_defence_matrix() -> void:
+	var expected := {
+		"capture":  {"none": "eliminated", "shield": "eliminated", "smoke": "eliminated", "shield+smoke": "eliminated"},
+		"blaster":  {"none": "eliminated", "shield": "shield_broken", "smoke": "untargetable", "shield+smoke": "untargetable"},
+		"dynamite": {"none": "eliminated", "shield": "shield_broken", "smoke": "eliminated", "shield+smoke": "shield_broken"},
+	}
+	for attack in expected.keys():
+		for defence in ["none", "shield", "smoke", "shield+smoke"]:
+			var got := _run_attack(String(attack), defence)
+			_expect(got == String(expected[attack][defence]),
+				"Gadget matrix: %s vs %s should be %s, got %s" % [attack, defence, expected[attack][defence], got])
+
+
+func _run_attack(attack: String, defence: String) -> String:
+	var eng := RulesEngine.create_default(300)
+	var st := eng.create_match(4, [0, 1, 2, 3])
+	st.board_treasures.clear()
+	st.board_gadgets.clear()
+	var b0: Dictionary = st.players[0]["tokens"][0]
+	var y0: Dictionary = st.players[2]["tokens"][0]
+	b0["space_id"] = 2
+	y0["space_id"] = 5
+	y0["carried_loot"] = ["diamond_chest"]
+	y0["shielded"] = defence.contains("shield")
+	y0["smoked_until_owner_turn"] = defence.contains("smoke")
+	match attack:
+		"capture":
+			eng.roll_dice(st, 3)
+			eng.apply_move(st, _find_move(eng, st, int(b0["id"]), 5))
+		"blaster":
+			st.players[0]["gadgets"] = ["blaster"]
+			var acts := eng.get_legal_gadget_actions(st).filter(
+				func(a: Dictionary) -> bool: return int(a["target_token_id"]) == int(y0["id"]))
+			if acts.is_empty():
+				return "untargetable"
+			eng.apply_gadget(st, acts[0])
+		"dynamite":
+			st.players[0]["gadgets"] = ["dynamite"]
+			eng.apply_gadget(st, {"gadget": "dynamite", "target_space_id": 5})
+			eng.roll_dice(st, 1)
+			eng.apply_move(st, _find_move(eng, st, int(b0["id"]), 3))
+			eng.roll_dice(st, 1)
+			eng.apply_move(st, 0)  # Green's whole turn -> detonation
+			if st.get_current_seat() != 2 or st.has_dynamite_at(5):
+				return "dynamite_did_not_fire_before_yellow"
+	if int(y0["space_id"]) == BoardGraph.ELIMINATED_SPACE:
+		# Loot must never vanish: dropped on 5 or picked up by the capturing thief.
+		var on_tile := (st.board_treasures.get(5, []) as Array).has("diamond_chest")
+		if not on_tile and not (b0["carried_loot"] as Array).has("diamond_chest"):
+			return "eliminated_but_loot_lost"
+		return "eliminated"
+	if defence.contains("shield") and not bool(y0["shielded"]):
+		return "shield_broken"
+	return "unharmed"
+
+
+func _test_gadget_edge_cases() -> void:
+	var eng := RulesEngine.create_default(301)
+
+	# A Shield lasts across turns until it is hit, and absorbs exactly one hit.
+	var st := eng.create_match(2, [0, 2])
+	st.board_treasures.clear()
+	st.board_gadgets.clear()
+	var b0: Dictionary = st.players[0]["tokens"][0]
+	var y0: Dictionary = st.players[2]["tokens"][0]
+	b0["space_id"] = 2
+	y0["space_id"] = 5
+	y0["shielded"] = true
+	var movers := {0: st.players[0]["tokens"][1], 2: st.players[2]["tokens"][1]}
+	movers[0]["space_id"] = 20
+	movers[2]["space_id"] = 30
+	for i in range(4):  # two full rounds; each side moves its other thief one step
+		var mover: Dictionary = movers[st.get_current_seat()]
+		eng.roll_dice(st, 1)
+		eng.apply_move(st, _find_move(eng, st, int(mover["id"]), int(mover["space_id"]) + 1))
+	_expect(bool(y0["shielded"]) and st.get_current_seat() == 0, "Shield persists across turns until it is hit")
+	st.players[0]["gadgets"] = ["blaster"]
+	eng.apply_gadget(st, {"gadget": "blaster", "target_token_id": int(y0["id"]), "target_space_id": 5})
+	_expect(not bool(y0["shielded"]) and int(y0["space_id"]) == 5, "First Blaster hit breaks the shield")
+	st.gadget_used_this_turn = false
+	st.players[0]["gadgets"] = ["blaster"]
+	eng.apply_gadget(st, {"gadget": "blaster", "target_token_id": int(y0["id"]), "target_space_id": 5})
+	_expect(int(y0["space_id"]) == BoardGraph.ELIMINATED_SPACE, "A broken shield does not absorb a second hit")
+
+	# Smoke lasts through rivals' turns and expires at the start of its owner's next turn.
+	st = eng.create_match(2, [0, 2])
+	st.board_treasures.clear()
+	st.board_gadgets.clear()
+	y0 = st.players[2]["tokens"][0]
+	y0["smoked_until_owner_turn"] = true
+	eng.roll_dice(st, 1)
+	eng.apply_move(st, 0)
+	_expect(st.get_current_seat() == 2 and not bool(y0["smoked_until_owner_turn"]), "Smoke expires when its owner's next turn starts")
+
+	# Blaster never targets your own thieves, but works on a Deploy Tile.
+	st = eng.create_match(2, [0, 2])
+	st.board_treasures.clear()
+	st.board_gadgets.clear()
+	b0 = st.players[0]["tokens"][0]
+	var b1: Dictionary = st.players[0]["tokens"][1]
+	y0 = st.players[2]["tokens"][0]
+	b0["space_id"] = 16
+	b1["space_id"] = 17
+	st.players[0]["gadgets"] = ["blaster"]
+	var targets := eng.get_legal_gadget_actions(st).map(func(a: Dictionary) -> int: return int(a["target_token_id"]))
+	_expect(not targets.has(int(b1["id"])), "Blaster cannot target your own thief")
+	_expect(targets.has(int(y0["id"])), "Blaster can target a rival on its Deploy Tile (gadgets work there)")
+
+	# Only one Dynamite charge per space.
+	st.players[0]["gadgets"] = ["dynamite"]
+	st.dynamites.append({"id": 99, "owner_seat": 2, "space_id": 18, "turns_remaining": 1, "armed": true})
+	var dyn_spaces := eng.get_legal_gadget_actions(st).map(func(a: Dictionary) -> int: return int(a["target_space_id"]))
+	_expect(not dyn_spaces.has(18) and dyn_spaces.has(19), "Dynamite cannot be placed on a space that already has a charge")
+
+	# No thief on the board = no gadgets.
+	st = eng.create_match(2, [0, 2])
+	_empty_board(st, 0)
+	st.players[0]["gadgets"] = ["shield", "blaster"]
+	_expect(eng.get_legal_gadget_actions(st).is_empty(), "No gadget can be used with no thief on the board")
+
+	# Inventory cap: with 2 gadgets held, a crate stays on the board.
+	st = eng.create_match(2, [0, 2])
+	st.board_treasures.clear()
+	st.board_gadgets.clear()
+	b0 = st.players[0]["tokens"][0]
+	st.board_gadgets[4] = "shield"
+	st.players[0]["gadgets"] = ["blaster", "dynamite"]
+	eng.roll_dice(st, 3)
+	eng.apply_move(st, _find_move(eng, st, int(b0["id"]), 4))
+	_expect((st.players[0]["gadgets"] as Array).size() == 2 and st.board_gadgets.get(4, "") == "shield", "Full inventory: crate stays on the board")
+
+	# Blasting the crown carrier drops the crown and reopens the Grand Heist.
+	st = eng.create_match(2, [0, 2])
+	st.board_treasures.clear()
+	st.board_gadgets.clear()
+	b0 = st.players[0]["tokens"][0]
+	y0 = st.players[2]["tokens"][0]
+	b0["space_id"] = 2
+	y0["space_id"] = 5
+	y0["carried_loot"] = ["royal_treasure"]
+	st.grand_heist_state = "claimed"
+	st.players[0]["gadgets"] = ["blaster"]
+	eng.apply_gadget(st, {"gadget": "blaster", "target_token_id": int(y0["id"]), "target_space_id": 5})
+	_expect((st.board_treasures.get(5, []) as Array).has("royal_treasure") and st.grand_heist_state == "active", "Blasted crown carrier drops the crown; heist reopens")
+
+	# A thief that walks onto an armed charge before it fires is caught too; Dynamite also hits
+	# its owner's thieves and works on Deploy Tiles. Wiping two crews at once leaves a survivor.
+	st = eng.create_match(4, [0, 1, 2, 3])
+	st.board_treasures.clear()
+	st.board_gadgets.clear()
+	for s in [0, 2, 3]:
+		for t in st.players[s]["tokens"]:
+			t["space_id"] = BoardGraph.ELIMINATED_SPACE
+	st.players[3]["alive"] = false
+	b0 = st.players[0]["tokens"][0]
+	y0 = st.players[2]["tokens"][0]
+	b0["space_id"] = 16
+	y0["space_id"] = 19  # Yellow's Deploy Tile: no ordinary capture there
+	st.players[0]["gadgets"] = ["dynamite"]
+	eng.apply_gadget(st, {"gadget": "dynamite", "target_space_id": 19})
+	eng.roll_dice(st, 3)
+	eng.apply_move(st, _find_move(eng, st, int(b0["id"]), 19))
+	_expect(int(y0["space_id"]) == 19, "No ordinary capture on a Deploy Tile")
+	var g0: Dictionary = st.players[1]["tokens"][0]
+	g0["space_id"] = 18
+	eng.roll_dice(st, 1)
+	var evs := eng.apply_move(st, _find_move(eng, st, int(g0["id"]), 19))  # Green walks onto the charge
+	_expect(int(b0["space_id"]) == BoardGraph.ELIMINATED_SPACE, "Dynamite hits its owner's own thief")
+	_expect(int(y0["space_id"]) == BoardGraph.ELIMINATED_SPACE, "Dynamite works on a Deploy Tile")
+	_expect(int(g0["space_id"]) == BoardGraph.ELIMINATED_SPACE, "A thief that moved onto the charge is caught too")
+	_expect(st.phase == MatchState.TurnPhase.MATCH_OVER and evs.any(func(e: Dictionary) -> bool: return String(e["type"]) == "MATCH_ENDED"),
+		"Detonation that leaves at most one crew ends the match")
+
+
 func _test_anti_turtling_upkeep_and_emergency_deploy() -> void:
 	var eng := RulesEngine.create_default(33)
 	var st := eng.create_match(2, [0, 2])
 	# Yellow has 0 tokens on board (1 eliminated, 3 in base) and 40 banked coins
+	_empty_board(st, 2)
 	st.players[2]["tokens"][0]["space_id"] = BoardGraph.ELIMINATED_SPACE
 	st.players[2]["secured_loot"] = 40
-	# Blue finishes turn -> Yellow starts turn with 0 tokens on board -> loses 10 coins & can deploy on 5!
+	# Blue finishes turn -> Yellow starts turn with 0 tokens on board -> loses 10 coins & can deploy on 4!
 	eng.roll_dice(st, 2)
 	var evs := eng.apply_move(st, 0)
 	_expect(int(st.players[2]["secured_loot"]) == 30, "Anti-turtling upkeep deducts 10 banked coins")
 	_expect(evs.any(func(e: Dictionary) -> bool: return String(e["type"]) == "UPKEEP_PENALTY"), "UPKEEP_PENALTY emitted")
-	eng.roll_dice(st, 5)
+	eng.roll_dice(st, 4)
 	var legal := eng.get_legal_moves(st)
-	_expect(not legal.is_empty() and String(legal[0]["type"]) == "deploy", "Emergency deploy unlocks on roll 5 when 0 tokens on board")
+	_expect(not legal.is_empty() and String(legal[0]["type"]) == "deploy", "Emergency deploy unlocks on roll 4 when 0 tokens on board")
 
 
 func _test_grand_heist_lifecycle() -> void:
@@ -838,6 +1035,195 @@ func _test_shared_json_contract_vectors() -> void:
 			_expect(st.winner_seat == int(exp["winner_seat"]), "Vector %s: winner_seat" % vid)
 		if exp.has("end_reason"):
 			_expect(st.end_reason == String(exp["end_reason"]), "Vector %s: end_reason" % vid)
+
+
+## Late banking counts double, which is what makes 4-player matches end before the cap.
+func _test_double_loot() -> void:
+	for size in [2, 4]:
+		var eng := RulesEngine.create_default(5)
+		var st := eng.create_match(size, [])
+		var from_round := int(eng.ruleset["room_configs"][str(size)]["double_loot_round"])
+		st.round_number = from_round - 1
+		_expect(eng.get_bank_multiplier(st) == 1, "%dP: normal loot before round %d" % [size, from_round])
+		st.round_number = from_round
+		_expect(eng.get_bank_multiplier(st) == 2, "%dP: double loot from round %d" % [size, from_round])
+		var announced: Array[Dictionary] = []
+		eng._on_new_round(st, announced)
+		_expect(announced.any(func(e: Dictionary) -> bool: return e["type"] == "DOUBLE_LOOT_STARTED"), "%dP: double loot is announced" % size)
+
+		var tok: Dictionary = st.players[0]["tokens"][0]
+		tok["space_id"] = 34
+		tok["carried_loot"] = ["diamond_chest"]
+		st.phase = MatchState.TurnPhase.AWAITING_ROLL
+		eng.roll_dice(st, 2)
+		var evs := eng.apply_move(st, _find_move(eng, st, int(tok["id"]), 0))
+		_expect(int(st.players[0]["secured_loot"]) == 60, "%dP: a chest banks 60 in a double round" % size)
+		var banked := evs.filter(func(e: Dictionary) -> bool: return e["type"] == "LOOT_BANKED")
+		_expect(banked.size() == 1 and int(banked[0]["coins"]) == 60 and int(banked[0]["multiplier"]) == 2, "%dP: LOOT_BANKED reports the doubled coins" % size)
+		_expect(eng.get_bank_value(st, ["royal_treasure"]) == 100 and eng.get_bank_value(st, ["royal_treasure", "gold_bag"]) == 120, "%dP: the crown is never doubled" % size)
+
+
+func _test_crown_return() -> void:
+	var eng := RulesEngine.create_default(6)
+	eng.override_rules({"room": {"crown_return_rounds": 2}})
+	var st := eng.create_match(4, [])
+	st.grand_heist_state = "secured"
+	st.crown_banked_round = 9
+	st.round_number = 10
+	eng._on_new_round(st, [] as Array[Dictionary])
+	_expect(st.grand_heist_state == "secured", "The crown stays away for the set number of rounds")
+	st.round_number = 11
+	eng._on_new_round(st, [] as Array[Dictionary])
+	_expect(st.grand_heist_state == "active" and (st.board_treasures.get(48, []) as Array).has("royal_treasure"), "The crown returns to the vault")
+
+
+## Online play sends the whole state as JSON, so it must survive the trip unchanged.
+func _test_state_round_trip() -> void:
+	var eng := RulesEngine.create_default(321)
+	var st := eng.create_match(4, [])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	for step in range(160):
+		if st.phase == MatchState.TurnPhase.MATCH_OVER:
+			break
+		if st.phase == MatchState.TurnPhase.AWAITING_ROLL:
+			eng.roll_dice(st)
+		else:
+			eng.apply_move(st, BotAI.choose_move_index(st, eng, rng))
+		var copy := MatchState.from_dict(JSON.parse_string(JSON.stringify(st.to_dict())))
+		if copy.checksum() != st.checksum() or eng.get_legal_moves(copy) != eng.get_legal_moves(st):
+			_expect(false, "State changed on its way through JSON at step %d" % step)
+			return
+	_expect(true, "State survives JSON")
+
+
+func _test_weekly_heists() -> void:
+	var shared := FileAccess.get_file_as_string("res://../shared/ruleset-spec/ruleset_v1.json")
+	_expect(shared == FileAccess.get_file_as_string("res://data/ruleset_v1.json"), "Client and shared rulesets must be the same file")
+	var monday := 1767571200.0  # 5 January 2026, 00:00 UTC
+	_expect(WeeklyHeist.week_number(monday) == WeeklyHeist.week_number(monday - 1.0) + 1, "The weekly heist changes on Monday")
+	var before := JSON.stringify(RulesEngine.create_default(1).ruleset)
+	for heist in WeeklyHeist.all():
+		var eng := RulesEngine.create_default(40)
+		eng.override_rules(heist["overrides"])
+		var st := eng.create_match(4, [])
+		if heist["id"] == "armed_robbery":
+			_expect((st.players[0]["gadgets"] as Array).size() == 2, "Armed Robbery hands out two gadgets")
+		if heist["id"] == "full_crew":
+			_expect(st.get_on_board_token_count(0) == 4, "Full Crew starts with four thieves out")
+		var rng := RandomNumberGenerator.new()
+		var steps := 0
+		while st.phase != MatchState.TurnPhase.MATCH_OVER and steps < 1500:
+			steps += 1
+			if st.phase == MatchState.TurnPhase.AWAITING_ROLL:
+				eng.roll_dice(st)
+			else:
+				eng.apply_move(st, BotAI.choose_move_index(st, eng, rng))
+		_expect(st.phase == MatchState.TurnPhase.MATCH_OVER, "Weekly heist %s must finish" % heist["id"])
+	_expect(JSON.stringify(RulesEngine.create_default(1).ruleset) == before, "A weekly heist must not change the normal rules")
+
+
+func _test_profile_and_shop() -> void:
+	var p: Node = (load("res://autoload/ProfileStore.gd") as GDScript).new()
+	p.path = "user://test_profile.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p.path))
+	p._ready()
+	var first_id: String = p.player_id
+	_expect(first_id.length() == 24, "A new profile gets a random id")
+	_expect(p.coins == int(Wallet.data()["start_coins"]), "A new player starts with the same coins as on the server")
+	p.coins = 0
+	_expect(not p.buy_or_equip("dice", "ruby") and p.equipped_id("dice") == "ivory", "No coins, no purchase")
+	p.coins = 250
+	_expect(p.buy_or_equip("dice", "ruby") and p.coins == 50, "Buying takes the price")
+	_expect(p.buy_or_equip("dice", "ivory") and p.buy_or_equip("dice", "ruby") and p.coins == 50, "Owned items are free to switch")
+
+	var coins: int = p.coins
+	var missions: Array = p.todays_missions()
+	_expect(missions.size() == 3, "Three missions a day")
+	var all := {"won": 1, "banked": 200, "captures": 9, "crowns": 2, "gadgets": 9, "pickups": 20}
+	var earned: Dictionary = p.record_match(all, true)
+	_expect(bool(earned["weekly"]) and p.coins == coins + int(earned["coins"]), "The first weekly win pays its bonus")
+	_expect(not bool(p.record_match(all, true)["weekly"]), "The weekly bonus is paid once")
+	p.record_match(all)
+	_expect((p.record_match(all)["missions"] as Array).is_empty() and p.mission_paid.size() == 3, "Each mission is paid once")
+	_expect(p.finish_lesson("first") > 0 and p.finish_lesson("first") == 0 and p.finish_lesson("loot") > 0 and p.finish_lesson("loot") == 0, "Each lesson pays once")
+
+	var again: Node = (load("res://autoload/ProfileStore.gd") as GDScript).new()
+	again.path = p.path
+	again._ready()
+	_expect(again.coins == p.coins and again.player_id == first_id and again.equipped_id("dice") == "ruby", "The profile is saved and loaded")
+	again.reset()
+	_expect(again.coins == 300 and again.ops.is_empty() and again.owned.is_empty() and again.player_id != first_id, "Delete my data starts over with a new id")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p.path))
+	_test_wallet(again)
+	p.free()
+	again.free()
+
+
+## The server's balance counts, and what it doesn't know yet is added on top.
+func _test_wallet(p: Node) -> void:
+	var answer := {"op": 0, "coins": 300, "owned": [], "premium": false, "no_ads": false, "account": false, "starter": false, "gift": {"ready": true}}
+	p.add_coins(100)
+	p.add_coins(50)
+	_expect(p.ops.size() == 1 and p.coins == 450, "Earnings that were not sent yet are added up")
+	p.op_sent = 1
+	p.add_coins(10)
+	p.buy_or_equip("dice", "ruby")
+	_expect(p.ops.size() == 3 and p.coins == 260, "After sending, a new entry starts")
+	p.apply_wallet(answer)
+	_expect(p.coins == 260 and p.owns("dice", "ruby"), "An old answer changes nothing")
+	answer.merge({"op": 2, "coins": 460}, true)
+	p.apply_wallet(answer)
+	_expect(p.coins == 260 and p.ops.size() == 1, "What the server has counted is not counted twice")
+	answer.merge({"op": 3, "coins": 460}, true)
+	p.apply_wallet(answer)
+	_expect(p.coins == 460 and not p.owns("dice", "ruby") and p.equipped_id("dice") == "ivory", "A refused purchase is undone")
+	_expect(not p.buy_or_equip("outfit", "gold_fedora"), "Premium hats can't be bought with coins")
+	answer["premium"] = true
+	p.apply_wallet(answer)
+	_expect(p.buy_or_equip("outfit", "gold_fedora") and p.coins == 460, "Premium includes them")
+	_expect(int(p.record_match({"banked": 30, "won": 0})["coins"]) >= 60, "Premium doubles the loot")
+	var before: int = p.coins
+	_expect(p.record_match({"banked": 70, "won": 0}, false, true)["coins"] == p.coins - before and p.coins - before < 70 * 2, "At a table the loot itself is not paid")
+	p.premium = false
+	var room: int = Wallet.earn_limit(false) - int(p.earned_today)
+	_expect(p.add_coins(99999) == room, "There is a daily limit")
+	_expect(p.add_coins(5) == 0, "Nothing is added after the limit")
+	var saved: Variant = JSON.parse_string(JSON.stringify(p.progress()))
+	var matches: int = p.matches
+	p.matches = 0
+	p.load_progress(saved)
+	_expect(p.matches == matches and p.equipped["outfit"] == "gold_fedora", "Progress survives the trip to the server")
+	for item in Cosmetics.list("outfit"):
+		_expect(int(item["price"]) == 0 or Cosmetics.make_hat(String(item["id"])) != null, "The hat %s has a model" % item["id"])
+
+
+## Every language has the same texts, with the same placeholders in the same order.
+func _test_translations() -> void:
+	var spec := RegEx.create_from_string("%\\+?[ds]")
+	var found := func(text: String) -> Array: return spec.search_all(text).map(func(m: RegExMatch) -> String: return m.get_string())
+	var keys: Array = []
+	for code in ["es", "fr", "pt", "sw"]:
+		var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/i18n/%s.json" % code))
+		if keys.is_empty():
+			keys = table.keys()
+			for m in Missions.POOL:
+				_expect(keys.has(m["text"]), "Mission text is translated: %s" % m["text"])
+			for h in WeeklyHeist.all():
+				_expect(keys.has(h["title"]) and keys.has(h["text"]), "Weekly heist is translated: %s" % h["id"])
+			for lesson in Lessons.ALL:
+				var texts: Array = [lesson["title"], lesson["about"], lesson["tip"]]
+				for step in lesson["steps"]:
+					texts.append(step["text"])
+				for text in texts:
+					_expect(keys.has(text), "Lesson text is translated: %s" % text)
+			for kind in ["outfit", "dice", "theme"]:
+				for item in Cosmetics.list(kind):
+					_expect(keys.has(item["name"]), "Shop item is translated: %s" % item["name"])
+		_expect(table.keys() == keys, "%s has every text" % code)
+		for key in table:
+			if found.call(key) != found.call(table[key]) or String(table[key]).is_empty():
+				_expect(false, "%s: wrong placeholders in '%s'" % [code, table[key]])
 
 
 func _simulate_matches(room_size: int, count: int) -> void:
@@ -918,3 +1304,50 @@ func _simulate_matches(room_size: int, count: int) -> void:
 	print("[SIM %dP] %d matches OK | avg rounds: %.1f | coins_win: %d | survival: %d | round_cap: %d | draws: %d" % [
 		room_size, count, float(total_rounds) / float(count), coin_wins, survival_wins, cap_wins, draws
 	])
+
+
+## Plays each Thief School lesson as written: every step must be possible, the tile it asks for
+## must belong to one thief, and it must be the player's turn again when the next step starts.
+func _test_lessons() -> void:
+	for lesson in Lessons.ALL:
+		var eng := RulesEngine.create_default(5)
+		var st := Lessons.prepare(lesson, eng)
+		var ok := true
+		for step in lesson["steps"]:
+			ok = ok and st.get_current_seat() == 0 and st.phase != MatchState.TurnPhase.MATCH_OVER
+			Lessons.start_step(step, st)
+			var action := {}
+			match String(step["do"]):
+				"next":
+					continue
+				"roll":
+					ok = ok and st.phase == MatchState.TurnPhase.AWAITING_ROLL
+					eng.roll_dice(st, int(step["roll"]))
+					action = {"a": "done"}
+				"move":
+					var movers := {}
+					var legal := eng.get_legal_moves(st)
+					for i in range(legal.size()):
+						if int(legal[i]["destination"]) == int(step["dest"]):
+							action = {"a": "move", "index": i}
+							movers["home" if String(legal[i]["type"]) == "deploy" else str(legal[i]["token_id"])] = true
+					ok = ok and movers.size() == 1
+				"gadget":
+					for act in eng.get_legal_gadget_actions(st):
+						if int(act["target_space_id"]) == int(step["target"]):
+							action = {"a": "gadget", "gadget": act}
+			if action.is_empty():
+				ok = false
+				break
+			if String(action["a"]) != "done":
+				ok = ok and Lessons.step_allows(step, action, eng, st)
+				eng.apply_action(st, action)
+			var guard := 0
+			while st.get_current_seat() != 0 and st.phase != MatchState.TurnPhase.MATCH_OVER and guard < 9:
+				guard += 1
+				var reply := Lessons.rival_action(eng, st, step.get("rival", {}))
+				if String(reply["a"]) == "roll":
+					eng.roll_dice(st, 1)
+				else:
+					eng.apply_action(st, reply)
+		_expect(ok, "Lesson '%s' can be played as written" % lesson["id"])

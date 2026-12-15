@@ -1,0 +1,53 @@
+{
+  "parameters": {
+    "min_version": {
+      "defaultValue": {
+        "value": "0.0.0"
+      },
+      "description": "Force update: versions older than this must update before they can play",
+      "valueType": "STRING"
+    },
+    "latest_version": {
+      "defaultValue": {
+        "value": "0.0.0"
+      },
+      "description": "Suggest an update to versions older than this. Players can choose Later",
+      "valueType": "STRING"
+    },
+    "store_url": {
+      "defaultValue": {
+        "value": "https://play.google.com/store/apps/details?id=com.ludoheist.battleroyale"
+      },
+      "description": "Where the UPDATE button leads",
+      "valueType": "STRING"
+    },
+    "online_open": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "false closes internet play, for example during maintenance. Other modes keep working",
+      "valueType": "BOOLEAN"
+    },
+    "server_url": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Moves every installed game to another server (must start with wss://). Empty = the address built into the game",
+      "valueType": "STRING"
+    },
+    "notice": {
+      "defaultValue": {
+        "value": "{}"
+      },
+      "description": "Short message on the home screen, by language: {\"en\": \"...\", \"es\": \"...\"}. {} = none",
+      "valueType": "JSON"
+    },
+    "ads": {
+      "defaultValue": {
+        "value": "{\"on\": true, \"first_match\": 3, \"every\": 2, \"gap\": 180, \"doubles\": 10, \"gifts\": 5, \"gift_coins\": 60}"
+      },
+      "description": "When ads are shown. docs/ADS.md explains the numbers. {\"on\": false} switches all ads off",
+      "valueType": "JSON"
+    }
+  }
+}

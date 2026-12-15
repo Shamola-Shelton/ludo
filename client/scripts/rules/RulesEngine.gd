@@ -31,11 +31,22 @@ static func create_default(rng_seed: int = 0) -> RulesEngine:
 	return engine
 
 
+## Copies the ruleset and changes parts of it (weekly heists, tutorial).
+## {"rules": {top-level keys}, "room": {keys of every room config}}
+func override_rules(overrides: Dictionary) -> void:
+	if overrides.is_empty():
+		return
+	ruleset = ruleset.duplicate(true)
+	ruleset.merge(overrides.get("rules", {}), true)
+	for size in ruleset["room_configs"].keys():
+		(ruleset["room_configs"][size] as Dictionary).merge(overrides.get("room", {}), true)
+
+
 func create_match(room_size: int, human_seats: Array[int]) -> MatchState:
 	assert(room_size == 2 or room_size == 4, "Only 2-player (1v1) and 4-player rooms are supported")
 	var room_cfg: Dictionary = ruleset["room_configs"][str(room_size)]
 	var state := MatchState.new()
-	state.ruleset_version = String(ruleset.get("ruleset_version", "1.2.0"))
+	state.ruleset_version = String(ruleset.get("ruleset_version", "1.6.0"))
 	state.mode_id = String(room_cfg.get("mode_id", "heist_battle_royale_4p"))
 	state.room_size = room_size
 	state.max_rounds = int(room_cfg.get("max_rounds", 18))
@@ -85,6 +96,10 @@ func create_match(room_size: int, human_seats: Array[int]) -> MatchState:
 	state.round_number = 1
 	state.match_version = 1
 	state.phase = MatchState.TurnPhase.AWAITING_ROLL
+	var pool: Array = ruleset.get("gadget_pool", [])
+	for seat in state.active_seats:
+		for _i in range(int(ruleset.get("starting_gadgets", 0))):
+			(state.players[seat]["gadgets"] as Array).append(String(pool[_rng.randi_range(0, pool.size() - 1)]))
 	_spawn_board_pickups(state)
 	return state
 
@@ -92,6 +107,25 @@ func create_match(room_size: int, human_seats: Array[int]) -> MatchState:
 func get_treasure_value(kind: String) -> int:
 	var vals: Dictionary = ruleset.get("treasure_values", {})
 	return int(vals.get(kind, 10))
+
+
+## Double Loot: from `double_loot_round` on, everything banked is worth `double_loot_multiplier`
+## times its value. It ends matches on a bank instead of on the round cap. 0 switches it off.
+func get_bank_multiplier(state: MatchState) -> int:
+	var from_round := int(ruleset["room_configs"][str(state.room_size)].get("double_loot_round", 0))
+	if from_round <= 0 or state.round_number < from_round:
+		return 1
+	return int(ruleset.get("double_loot_multiplier", 2))
+
+
+## What these items pay when banked now. The crown is never doubled: at 200 it would win the
+## match by itself.
+func get_bank_value(state: MatchState, items: Array) -> int:
+	var doubled: Array = ruleset.get("double_loot_items", ["gold_bag", "diamond_chest"])
+	var total := 0
+	for item in items:
+		total += get_treasure_value(String(item)) * (get_bank_multiplier(state) if doubled.has(String(item)) else 1)
+	return total
 
 
 func roll_dice(state: MatchState, forced_roll: int = 0) -> Array[Dictionary]:
@@ -138,6 +172,19 @@ func roll_dice(state: MatchState, forced_roll: int = 0) -> Array[Dictionary]:
 	return events
 
 
+## The three things a player can do, as plain data: {"a": "roll"}, {"a": "move", "index": n}
+## or {"a": "gadget", "gadget": {...}}. Illegal actions return no events and change nothing.
+func apply_action(state: MatchState, action: Dictionary) -> Array[Dictionary]:
+	match String(action.get("a", "")):
+		"roll":
+			return roll_dice(state)
+		"move":
+			return apply_move(state, int(action.get("index", -1)))
+		"gadget":
+			return apply_gadget(state, action.get("gadget", {}))
+	return []
+
+
 func get_legal_moves(state: MatchState) -> Array[Dictionary]:
 	var moves: Array[Dictionary] = []
 	if state.phase != MatchState.TurnPhase.AWAITING_MOVE:
@@ -145,16 +192,10 @@ func get_legal_moves(state: MatchState) -> Array[Dictionary]:
 
 	var seat := state.get_current_seat()
 	var roll := state.last_dice_roll
-	var deploy_val := int(ruleset.get("deploy_roll_value", 6))
+	var deploy_vals: Array = ruleset.get("deploy_roll_values", [6])
 	var emergency_vals: Array = ruleset.get("emergency_deploy_values", [5, 6])
 	var on_board_count := state.get_on_board_token_count(seat)
-	var is_emergency_roll := false
-	if on_board_count == 0:
-		for ev in emergency_vals:
-			if int(ev) == roll:
-				is_emergency_roll = true
-				break
-	var can_deploy := (roll == deploy_val) or is_emergency_roll
+	var can_deploy := _rolls_include(deploy_vals, roll) or (on_board_count == 0 and _rolls_include(emergency_vals, roll))
 
 	var seat_meta := graph.get_seat(seat)
 	var deploy_tile := int(seat_meta["deploy_tile"])
@@ -187,7 +228,7 @@ func get_legal_moves(state: MatchState) -> Array[Dictionary]:
 				var path_arr: Array = pinfo["path"]
 				var dest := int(pinfo["destination"])
 				var captures := _find_capturable_tokens(state, seat, dest)
-				var base_move := {
+				moves.append({
 					"type": "move",
 					"token_id": tid,
 					"path": path_arr,
@@ -196,19 +237,16 @@ func get_legal_moves(state: MatchState) -> Array[Dictionary]:
 					"end_spoke_dir": String(pinfo.get("end_spoke_dir", "none")),
 					"would_capture": captures,
 					"crosses_vault_gate": path_arr.has(vault_gate),
-				}
-				var center_limit := int(ruleset.get("center_capture_limit", 1))
-				if dest == graph.center_space_id and center_limit > 0 and captures.size() > center_limit:
-					# Royal Vault: one rival at most, and the attacker picks which one.
-					# Each choice is its own legal move so the choice is validated like any move.
-					for victim in captures:
-						var mv := base_move.duplicate()
-						var only: Array[int] = [victim]
-						mv["would_capture"] = only
-						moves.append(mv)
-				else:
-					moves.append(base_move)
+				})
 	return moves
+
+
+static func _rolls_include(values: Array, roll: int) -> bool:
+	## JSON numbers load as floats, so compare as ints instead of using Array.has().
+	for v in values:
+		if int(v) == roll:
+			return true
+	return false
 
 
 func apply_move(state: MatchState, move_index: int) -> Array[Dictionary]:
@@ -255,11 +293,13 @@ func apply_move(state: MatchState, move_index: int) -> Array[Dictionary]:
 	# 1. Vault Gate Auto-Banking (when crossing or landing on own Vault Gate)
 	if path.has(vault_gate) and not (token["carried_loot"] as Array).is_empty():
 		var banked_items: Array = (token["carried_loot"] as Array).duplicate()
-		var banked_value := 0
+		var banked_value := get_bank_value(state, banked_items)
+		var face_value := 0
 		for item in banked_items:
-			banked_value += get_treasure_value(String(item))
+			face_value += get_treasure_value(String(item))
 			if String(item) == "royal_treasure":
 				state.grand_heist_state = "secured"
+				state.crown_banked_round = state.round_number
 		token["carried_loot"] = []
 		state.players[seat]["secured_loot"] = int(state.players[seat]["secured_loot"]) + banked_value
 		events.append({
@@ -269,13 +309,14 @@ func apply_move(state: MatchState, move_index: int) -> Array[Dictionary]:
 			"space_id": vault_gate,
 			"items": banked_items,
 			"coins": banked_value,
+			"multiplier": get_bank_multiplier(state) if banked_value > face_value else 1,
 			"new_secured_total": int(state.players[seat]["secured_loot"]),
 		})
 		if _check_banked_coin_victory(state, seat, events):
 			return events
 
-	# 2. Standard Ludo Capture -> Permanent Elimination (respects safe tiles; on the Royal Vault
-	#    only the one rival chosen in this move is captured)
+	# 2. Standard Ludo Capture -> Permanent Elimination (every rival on the space, except on
+	#    safe tiles)
 	var capturable: Array[int] = []
 	for v in chosen.get("would_capture", []):
 		capturable.append(int(v))
@@ -705,6 +746,15 @@ func _on_new_round(state: MatchState, events: Array[Dictionary]) -> void:
 	var room_cfg: Dictionary = ruleset["room_configs"][str(state.room_size)]
 	var announce_r := int(room_cfg.get("grand_heist_announce_round", 5))
 	var open_r := int(room_cfg.get("grand_heist_open_round", 7))
+
+	# A banked crown comes back after a few rounds, so there is always something to fight over.
+	var return_after := int(room_cfg.get("crown_return_rounds", 0))
+	if state.grand_heist_state == "secured" and return_after > 0 \
+			and state.round_number >= state.crown_banked_round + return_after:
+		state.grand_heist_state = "countdown"
+
+	if int(room_cfg.get("double_loot_round", 0)) == state.round_number:
+		events.append({"type": "DOUBLE_LOOT_STARTED", "multiplier": get_bank_multiplier(state)})
 
 	if state.grand_heist_state == "inactive" and state.round_number >= announce_r:
 		state.grand_heist_state = "countdown"

@@ -1,27 +1,158 @@
-extends Control
+extends AppScreen
 
-## Main Menu matching docs/art-reference: live 3D vault hero (Blender assets), profile and
-## currency bar, LUDO:HEIST logo + ribbon, Battle Royale / Heist Duel / Private Room / Practice
-## CTAs and a bottom navigation bar (post-launch features shown as coming soon).
+## Main menu: live 3D vault scene, the player's real profile, and one tap to a match.
+## Portrait stacks everything; landscape puts the controls in a column beside the scene.
 
-var _modal_overlay: Control = null
+const COLUMN_WIDTH := 660.0
+const HERO_STILL := "res://assets/ui/hero_still.webp"
+
+var _hero: SubViewportContainer = null   # kept between rebuilds: the 3D scene is costly to make
+var _hero_look := ""
+var _stale := false
+
+
+func has_banner() -> bool:
+	return false
 
 
 func _ready() -> void:
-	_build_ui()
+	super()
+	Store.changed.connect(func() -> void: _refresh.call_deferred())
+	NetClient.wallet_changed.connect(func(_msg: Dictionary) -> void: _refresh.call_deferred())
+	Ads.start()
+	LiveConfig.changed.connect(_on_live_config)
+	if LiveConfig.must_update():
+		AppRouter.go_to_update.call_deferred()
+	elif _can_suggest_update():
+		_show_update()
+	# Asked once, after the player knows the game. Saying no changes nothing.
+	elif ProfileStore.matches > 0 and not SettingsStore.consent_asked and DisplayServer.get_name() != "headless":
+		_show_consent()
 
 
-func _build_ui() -> void:
+## New coins or items. An open question stays open; the screen follows when it is closed.
+func _refresh() -> void:
+	_stale = _modal_overlay != null
+	if not _stale:
+		rebuild()
+
+
+func close_modal() -> void:
+	super()
+	if _stale:
+		_refresh.call_deferred()
+
+
+func _on_live_config() -> void:
+	if LiveConfig.must_update():
+		AppRouter.go_to_update()
+	elif _modal_overlay == null:
+		rebuild()
+		if _can_suggest_update():
+			_show_update()
+
+
+func _can_suggest_update() -> bool:
+	return LiveConfig.update_available() and SettingsStore.update_seen != LiveConfig.text("latest_version")
+
+
+## Asked once per new version. A version that is too old gets UpdateScreen instead.
+func _show_update() -> void:
+	SettingsStore.update_seen = LiveConfig.text("latest_version")
+	SettingsStore.save_settings()
+	var vb := make_modal("NEW VERSION")
+	vb.add_child(make_text("A new version of the game is ready.", 38, Color.WHITE))
+	vb.add_child(make_button("UPDATE", UIStyle.GOLD, 120, 48, func() -> void:
+		close_modal()
+		LiveConfig.open_store(), true))
+	vb.add_child(make_button("LATER", Color("#3A4670"), 90, 34, close_modal))
+
+
+func _room_cfg(room_size: int) -> Dictionary:
+	return RulesEngine.create_default(1).ruleset["room_configs"][str(room_size)]
+
+
+func rebuild() -> void:
+	if not is_inside_tree():
+		return
+	wide = DisplayManager.landscape
+	var look := "%s %s" % [wide, ProfileStore.equipped_id("outfit")]
+	if look != _hero_look:
+		_hero = null
+		_hero_look = look
+	for c in get_children():
+		if c != _hero:
+			c.free()
+	_modal_overlay = null
 	var bg := ColorRect.new()
 	bg.color = UIStyle.BG_DARK
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+	_build_hero(wide)
 
-	# 1. Live 3D hero: open bank vault, the four crews and their loot (Blender assets)
+	var safe := SafeAreaContainer.new()
+	safe.base_margin_left = 34
+	safe.base_margin_right = 34
+	safe.base_margin_top = 28
+	safe.base_margin_bottom = 34
+	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(safe)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 16)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if wide:
+		col.size_flags_horizontal = Control.SIZE_SHRINK_END
+		col.custom_minimum_size = Vector2(COLUMN_WIDTH, 0)
+	safe.add_child(col)
+
+	col.add_child(_build_top_bar())
+	col.add_child(_build_logo(90 if wide else 150))
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(spacer)
+
+	if not LiveConfig.notice().is_empty():
+		var board := PanelContainer.new()
+		board.add_theme_stylebox_override("panel", UIStyle.make_panel_style(Color("#1B2547"), UIStyle.GOLD, 22, 3, 6, 20, 12))
+		board.add_child(make_text(LiveConfig.notice(), 30, Color.WHITE))
+		col.add_child(board)
+
+	col.add_child(_big_button("PLAY", tr("Battle Royale: 4 crews, first to bank %d") % int(_room_cfg(4)["banked_coin_win_target"]), UIStyle.GOLD, true, 180, 84, func() -> void:
+		AppRouter.start_match(4, [0] as Array[int])))
+
+	var row := _row(col)
+	row.add_child(_big_button("HEIST DUEL", tr("1 v 1, first to bank %d") % int(_room_cfg(2)["banked_coin_win_target"]), UIStyle.COBALT, false, 130, 42, func() -> void:
+		AppRouter.start_match(2, [0] as Array[int])))
+	row.add_child(_big_button("ONLINE", "Quick match or friends", UIStyle.EMERALD, false, 130, 42, AppRouter.go_to_online))
+
+	var row2 := _row(col)
+	var week := WeeklyHeist.current()
+	row2.add_child(_big_button("WEEKLY", week["title"], UIStyle.CRIMSON, false, 118, 36, _show_weekly))
+	row2.add_child(_big_button("PASS & PLAY", "One device", UIStyle.ORANGE, false, 118, 34, func() -> void: AppRouter.go_to_room_setup(4)))
+	row2.add_child(_big_button("SHOP", "Hats, dice, boards", Color("#7B4FD0"), false, 118, 36, AppRouter.go_to_shop))
+	col.add_child(_build_mission_strip())
+
+
+func _row(col: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	col.add_child(row)
+	return row
+
+
+func _build_hero(wide: bool) -> void:
+	if _hero != null:
+		move_child(_hero, -1)
+		_build_hero_fade(wide)
+		return
 	var hero_box := SubViewportContainer.new()
+	_hero = hero_box
 	hero_box.stretch = true
-	hero_box.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	hero_box.anchor_bottom = 0.64
+	hero_box.set_anchors_preset(Control.PRESET_FULL_RECT if wide else Control.PRESET_TOP_WIDE)
+	if not wide:
+		hero_box.anchor_bottom = 0.66
 	hero_box.offset_bottom = 0
 	hero_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hero_box)
@@ -29,348 +160,439 @@ func _build_ui() -> void:
 	vp.own_world_3d = true
 	vp.msaa_3d = Viewport.MSAA_4X
 	hero_box.add_child(vp)
-	vp.add_child(MenuHero3D.new())
+	var hero := MenuHero3D.new()
+	hero.view_shift = 3.0 if wide else 0.0
+	vp.add_child(hero)
+	_cover_until_drawn(hero_box)
+	_build_hero_fade(wide)
 
-	# Fade the hero into the button area
+
+## The first 3D frame takes a phone some seconds. Until then the same scene shows as a picture.
+func _cover_until_drawn(hero_box: Control) -> void:
+	var cover := ColorRect.new()
+	cover.color = UIStyle.BG_DARK
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hero_box.add_child(cover)
+	if not wide:
+		var still := TextureRect.new()
+		still.texture = load(HERO_STILL)
+		still.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		still.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		still.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		still.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		cover.add_child(still)
+	if DisplayServer.get_name() == "headless":
+		return
+	for _i in range(4):
+		await RenderingServer.frame_post_draw
+	if is_instance_valid(cover):
+		var tween := cover.create_tween()
+		tween.tween_property(cover, "modulate:a", 0.0, 0.4)
+		tween.tween_callback(cover.queue_free)
+
+
+## Blends the scene into the button area.
+func _build_hero_fade(wide: bool) -> void:
 	var fade := TextureRect.new()
 	var grad := Gradient.new()
 	grad.set_color(0, Color(UIStyle.BG_DARK, 0.0))
-	grad.set_color(1, UIStyle.BG_DARK)
+	grad.set_color(1, Color(UIStyle.BG_DARK, 0.94 if wide else 1.0))
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
-	gt.fill_from = Vector2(0, 0)
-	gt.fill_to = Vector2(0, 1)
+	gt.fill_from = Vector2.ZERO
+	gt.fill_to = Vector2(0.4, 0) if wide else Vector2(0, 1)
 	fade.texture = gt
 	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	fade.stretch_mode = TextureRect.STRETCH_SCALE
-	fade.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	fade.anchor_top = 0.54
-	fade.anchor_bottom = 0.645
-	fade.offset_top = 0
-	fade.offset_bottom = 0
+	if wide:
+		fade.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+		fade.offset_left = -COLUMN_WIDTH - 240.0
+		fade.offset_right = 0
+	else:
+		fade.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		fade.anchor_top = 0.55
+		fade.anchor_bottom = 0.665
+		fade.offset_top = 0
+		fade.offset_bottom = 0
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(fade)
 
-	var safe := SafeAreaContainer.new()
-	safe.base_margin_left = 34
-	safe.base_margin_right = 34
-	safe.base_margin_top = 30
-	safe.base_margin_bottom = 26
-	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(safe)
 
-	var root_vb := VBoxContainer.new()
-	root_vb.add_theme_constant_override("separation", 20)
-	root_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	safe.add_child(root_vb)
-
-	# 2. Profile / currency bar
-	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 14)
-	root_vb.add_child(top_bar)
-
-	var profile := PanelContainer.new()
-	profile.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	profile.add_theme_stylebox_override("panel", UIStyle.make_panel_style(Color("#24406E"), Color("#5C8BD6"), 22, 3, 6, 10, 6))
-	top_bar.add_child(profile)
+func _build_top_bar() -> Control:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 10)
+	var profile := Button.new()
+	profile.custom_minimum_size = Vector2(270, 104)
+	profile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UIStyle.style_button(profile, Color("#24406E"), false, 22)
+	profile.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_show_profile()
+	)
+	bar.add_child(profile)
 	var prof_row := HBoxContainer.new()
+	prof_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	prof_row.offset_left = 12
+	prof_row.offset_bottom = -8
 	prof_row.add_theme_constant_override("separation", 12)
+	prof_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	profile.add_child(prof_row)
-	prof_row.add_child(Icons.make_rect("avatar_blue", Vector2(96, 96)))
+	prof_row.add_child(Icons.make_rect("avatar_blue", Vector2(80, 80)))
 	var lv_vb := VBoxContainer.new()
 	lv_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	lv_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prof_row.add_child(lv_vb)
-	var lv := Label.new()
-	lv.text = "LV. 1"
-	UIStyle.style_label(lv, 34, UIStyle.TEXT_PRIMARY, 7)
-	lv_vb.add_child(lv)
+	lv_vb.add_child(make_label(tr("LEVEL %d") % ProfileStore.level(), 30, UIStyle.TEXT_PRIMARY, 7))
 	var xp := ProgressBar.new()
-	xp.custom_minimum_size = Vector2(170, 20)
-	xp.value = 15
+	xp.custom_minimum_size = Vector2(140, 18)
+	xp.max_value = 1.0
+	xp.step = 0.001
+	xp.value = ProfileStore.level_progress()
 	xp.show_percentage = false
-	xp.add_theme_stylebox_override("background", UIStyle.make_panel_style(Color("#0E1626"), Color("#0E1626"), 10, 0, 0, 0, 0))
-	xp.add_theme_stylebox_override("fill", UIStyle.make_panel_style(UIStyle.EMERALD, UIStyle.EMERALD, 10, 0, 0, 0, 0))
+	xp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	xp.add_theme_stylebox_override("background", UIStyle._bar_style(Color("#0E1626")))
+	xp.add_theme_stylebox_override("fill", UIStyle._bar_style(UIStyle.EMERALD))
 	lv_vb.add_child(xp)
 
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_bar.add_child(sp)
-
-	var right_vb := VBoxContainer.new()
-	right_vb.add_theme_constant_override("separation", 10)
-	top_bar.add_child(right_vb)
-	var cur_row := HBoxContainer.new()
-	cur_row.add_theme_constant_override("separation", 12)
-	right_vb.add_child(cur_row)
-	cur_row.add_child(_currency_pill("coin", "0"))
-	cur_row.add_child(_currency_pill("gem", "0"))
-	var util_row := HBoxContainer.new()
-	util_row.alignment = BoxContainer.ALIGNMENT_END
-	util_row.add_theme_constant_override("separation", 10)
-	right_vb.add_child(util_row)
-
-	var sfx_btn := _small_btn("🔊" if SettingsStore.sfx_enabled else "🔇")
-	sfx_btn.pressed.connect(func() -> void:
-		SettingsStore.sfx_enabled = not SettingsStore.sfx_enabled
-		SettingsStore.save_settings()
-		sfx_btn.text = "🔊" if SettingsStore.sfx_enabled else "🔇"
-	)
-	util_row.add_child(sfx_btn)
-	var help_btn := _small_btn("?")
-	help_btn.pressed.connect(func() -> void:
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_child(gap)
+	bar.add_child(_build_coin_button())
+	var help := UIStyle.make_icon_button("ui_help", 80)
+	help.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
-		_show_tutorial_modal()
+		AppRouter.go_to_school()
 	)
-	util_row.add_child(help_btn)
-	var settings_btn := _small_btn("⚙")
-	settings_btn.pressed.connect(func() -> void:
+	var sound := UIStyle.make_icon_button("ui_sound_on", 80)
+	UIStyle.set_sound_icon(sound)
+	sound.pressed.connect(func() -> void:
+		SettingsStore.set_all_sound(not SettingsStore.sfx_enabled)
+		UIStyle.set_sound_icon(sound)
+		AudioManager.play_ui_click()
+	)
+	var gear := UIStyle.make_icon_button("ui_gear", 80)
+	gear.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
 		_show_settings_modal()
 	)
-	util_row.add_child(settings_btn)
-
-	# 3. Logo
-	var logo_vb := VBoxContainer.new()
-	logo_vb.add_theme_constant_override("separation", -18)
-	logo_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root_vb.add_child(logo_vb)
-	var title := Label.new()
-	title.text = "LUDO:HEIST"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.style_label(title, 132, UIStyle.GOLD, 26)
-	title.add_theme_color_override("font_outline_color", Color("#5A2C06"))
-	title.add_theme_constant_override("shadow_offset_y", 10)
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	logo_vb.add_child(title)
-	var ribbon := UIStyle.make_ribbon("BATTLE ROYALE", 46)
-	ribbon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var main_panel := ribbon.get_child(ribbon.get_child_count() - 1) as PanelContainer
-	main_panel.add_theme_stylebox_override("panel", UIStyle.make_panel_style(UIStyle.CRIMSON, Color("#7E1A12"), 14, 4, 10, 40, 8))
-	(ribbon.get_meta("label") as Label).add_theme_color_override("font_outline_color", Color("#5E130C"))
-	logo_vb.add_child(ribbon)
-
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root_vb.add_child(spacer)
-
-	var tagline := Label.new()
-	tagline.text = "Steal. Attack. Escape. Get rich."
-	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.style_label(tagline, 30, UIStyle.TEXT_MUTED, 6)
-	root_vb.add_child(tagline)
-
-	# 4. Play CTAs (reference layout)
-	var play_4p := Button.new()
-	play_4p.text = "BATTLE ROYALE (4P)\n▶ PLAY"
-	play_4p.custom_minimum_size = Vector2(0, 200)
-	play_4p.add_theme_font_size_override("font_size", 52)
-	UIStyle.style_button(play_4p, UIStyle.GOLD, true, 30)
-	play_4p.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
-		AppRouter.go_to_room_setup(4)
-	)
-	root_vb.add_child(play_4p)
-
-	var play_1v1 := Button.new()
-	play_1v1.text = "HEIST DUEL (1v1)"
-	play_1v1.custom_minimum_size = Vector2(0, 130)
-	play_1v1.add_theme_font_size_override("font_size", 46)
-	UIStyle.style_button(play_1v1, UIStyle.COBALT, false, 26)
-	play_1v1.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
-		AppRouter.go_to_room_setup(2)
-	)
-	root_vb.add_child(play_1v1)
-
-	var quick_row := HBoxContainer.new()
-	quick_row.add_theme_constant_override("separation", 18)
-	root_vb.add_child(quick_row)
-
-	var priv_btn := Button.new()
-	priv_btn.text = "PRIVATE ROOM"
-	priv_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	priv_btn.custom_minimum_size = Vector2(0, 112)
-	priv_btn.add_theme_font_size_override("font_size", 34)
-	UIStyle.style_button(priv_btn, UIStyle.EMERALD, false, 24)
-	priv_btn.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
-		AppRouter.go_to_room_setup(4)
-	)
-	quick_row.add_child(priv_btn)
-
-	var prac_btn := Button.new()
-	prac_btn.text = "PRACTICE"
-	prac_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	prac_btn.custom_minimum_size = Vector2(0, 112)
-	prac_btn.add_theme_font_size_override("font_size", 34)
-	UIStyle.style_button(prac_btn, UIStyle.ORANGE, false, 24)
-	prac_btn.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
-		AppRouter.start_match(2, [0])
-	)
-	quick_row.add_child(prac_btn)
-
-	# 5. Bottom navigation (post-launch features, shown as coming soon)
-	var nav := HBoxContainer.new()
-	nav.add_theme_constant_override("separation", 12)
-	root_vb.add_child(nav)
-	for item in [["COSMETICS", "avatar_red"], ["LEADERBOARD", "royal_treasure"], ["MISSIONS", "gadget_crate"]]:
-		var nb := Button.new()
-		nb.text = String(item[0])
-		nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nb.custom_minimum_size = Vector2(0, 124)
-		nb.add_theme_font_size_override("font_size", 24)
-		nb.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		nb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		nb.icon = Icons.get_icon(String(item[1]))
-		nb.expand_icon = true
-		nb.add_theme_constant_override("icon_max_width", 60)
-		nb.disabled = true
-		nb.tooltip_text = "Coming soon"
-		UIStyle.style_button(nb, Color("#2A3552"), false, 18)
-		nb.add_theme_color_override("font_disabled_color", Color(0.85, 0.88, 0.95, 0.85))
-		nav.add_child(nb)
+	for b in [help, sound, gear]:
+		(b as Button).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bar.add_child(b)
+	return bar
 
 
-func _currency_pill(icon_name: String, value: String) -> Control:
-	var pill := PanelContainer.new()
-	pill.add_theme_stylebox_override("panel", UIStyle.make_panel_style(Color(0.06, 0.09, 0.16, 0.85), Color(0.3, 0.36, 0.5), 30, 2, 2, 12, 4))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	pill.add_child(row)
-	row.add_child(Icons.make_rect(icon_name, Vector2(56, 56)))
-	var lbl := Label.new()
-	lbl.text = value
-	lbl.custom_minimum_size = Vector2(90, 0)
-	UIStyle.style_label(lbl, 34, UIStyle.TEXT_PRIMARY, 6)
-	row.add_child(lbl)
+## Coins lead to the shop. A red dot means that today's gift is waiting.
+func _build_coin_button() -> Control:
+	var pill := make_coin_pill(ProfileStore.coins)
+	pill.mouse_filter = Control.MOUSE_FILTER_STOP
+	pill.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed:
+			AudioManager.play_ui_click()
+			AppRouter.go_to_shop("coins"))
+	for child in pill.find_children("*", "Control", true, false):
+		(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ProfileStore.gift_day != Wallet.utc_day() and ProfileStore.matches > 0 and not NetClient.public_url().is_empty():
+		pill.add_child(_make_dot())
 	return pill
 
 
-func _small_btn(glyph: String) -> Button:
-	var b := Button.new()
-	b.text = glyph
-	b.custom_minimum_size = Vector2(80, 76)
-	b.add_theme_font_size_override("font_size", 30)
-	UIStyle.style_button(b, Color("#2A3552"), false, 18)
-	return b
+func _make_dot() -> Control:
+	var holder := Control.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dot := Panel.new()
+	dot.size = Vector2(30, 30)
+	dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	dot.position = Vector2(-10, -14)
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot.add_theme_stylebox_override("panel", UIStyle.make_panel_style(UIStyle.CRIMSON, Color.WHITE, 15, 3, 0))
+	holder.add_child(dot)
+	return holder
 
 
-func _close_modal() -> void:
-	if _modal_overlay != null:
-		_modal_overlay.queue_free()
-		_modal_overlay = null
-
-
-func _make_modal(heading: String) -> VBoxContainer:
-	_close_modal()
-	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.0, 0.0, 0.0, 0.78)
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(backdrop)
-	_modal_overlay = backdrop
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.add_child(center)
-
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(860, 0)
-	card.add_theme_stylebox_override("panel", UIStyle.make_panel_style(UIStyle.PANEL_BG, UIStyle.GOLD, 24, 3))
-	center.add_child(card)
-
+func _build_logo(font_size: int) -> Control:
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 18)
-	card.add_child(vb)
-
-	var lbl := Label.new()
-	lbl.text = heading
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 36)
-	lbl.add_theme_color_override("font_color", UIStyle.GOLD)
-	vb.add_child(lbl)
+	vb.add_theme_constant_override("separation", -16)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var title := Label.new()
+	title.text = "LUDO:HEIST"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.style_label(title, font_size, UIStyle.GOLD, 30)
+	title.add_theme_color_override("font_outline_color", Color("#6B3305"))
+	title.add_theme_constant_override("shadow_offset_y", 10)
+	title.add_theme_constant_override("shadow_outline_size", 30)
+	title.add_theme_color_override("font_shadow_color", Color(0.14, 0.05, 0.0, 0.9))
+	vb.add_child(title)
+	var ribbon := UIStyle.make_ribbon("BATTLE ROYALE", int(font_size * 0.32))
+	ribbon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var panel := ribbon.get_child(ribbon.get_child_count() - 1) as PanelContainer
+	panel.add_theme_stylebox_override("panel", UIStyle.make_panel_style(UIStyle.CRIMSON, Color("#7E1A12"), 14, 4, 10, 40, 8))
+	(ribbon.get_meta("label") as Label).add_theme_color_override("font_outline_color", Color("#5E130C"))
+	vb.add_child(ribbon)
 	return vb
 
 
-func _show_tutorial_modal() -> void:
-	var vb := _make_modal("HOW TO PLAY — 60s HEIST GUIDE")
-	var rules_text := (
-		"1. WIN THE HEIST: Be first to bank 110 coins (1v1) or 140 coins (4P), OR be the last crew with active tokens!\n\n"
-		+ "2. CARRY vs BANK: Land on gold bags (10), diamond chests (30) and the crown (100) to CARRY loot (max 2 per thief). Carried loot can be stolen! Move clockwise and pass through YOUR coloured Vault Gate arch to BANK it safely.\n\n"
-		+ "3. CAPTURE & MOMENTUM: Landing on an unprotected enemy eliminates them, drops their loot, and grants a BONUS ROLL! Deploy tiles are safe from capture.\n\n"
-		+ "4. FOUR LAUNCH GADGETS (Max 2 held):\n"
-		+ "   BLASTER: Eliminate an enemy within 3 tiles.\n"
-		+ "   DYNAMITE: Trap a tile within 4 tiles. Blows up after the next player's turn.\n"
-		+ "   SMOKE BOMB: Blaster can't target you until your next turn.\n"
-		+ "   SHIELD: Absorbs 1 Blaster or Dynamite hit.\n\n"
-		+ "5. ROYAL VAULT: The centre joins all 4 lanes. Land exactly on it to stop; with steps left you cross it and exit down another lane. Only one rival can be taken out there per landing.\n\n"
-		+ "6. GRAND HEIST: Mid-match the crown appears in the Royal Vault. Land exactly on it to grab the 100-coin crown, then get it home through your gate!"
-	)
-	var body := Label.new()
-	body.text = rules_text
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_font_size_override("font_size", 23)
-	body.add_theme_color_override("font_color", UIStyle.TEXT_PRIMARY)
-	vb.add_child(body)
-
-	var close_btn := Button.new()
-	close_btn.text = "GOT IT — LET'S STEAL!"
-	close_btn.custom_minimum_size = Vector2(0, 80)
-	close_btn.add_theme_font_size_override("font_size", 28)
-	UIStyle.style_button(close_btn, UIStyle.GOLD, true, 16)
-	close_btn.pressed.connect(func() -> void:
+func _big_button(title: String, subtitle: String, col: Color, dark: bool, height: int, title_size: int, on_press: Callable) -> Button:
+	var b := Button.new()
+	b.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
-		_close_modal()
+		on_press.call()
 	)
-	vb.add_child(close_btn)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, height)
+	UIStyle.style_button(b, col, dark, 30)
+	var vb := VBoxContainer.new()
+	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vb.offset_bottom = -8
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", -2)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(vb)
+	var t := Label.new()
+	t.text = title
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.style_label(t, title_size, Color.WHITE, 12)
+	t.add_theme_color_override("font_outline_color", col.darkened(0.6))
+	vb.add_child(t)
+	var sub := Label.new()
+	sub.text = subtitle
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.style_body(sub, 25 if height < 140 else 30, Color("#3A2406") if dark else Color(1, 1, 1, 0.92))
+	vb.add_child(sub)
+	b.resized.connect(func() -> void:
+		UIStyle.fit_width(t, b.size.x - 20.0)
+		UIStyle.fit_width(sub, b.size.x - 20.0)
+	)
+	return b
+
+
+## Today's missions at a glance; tap for the details.
+func _build_mission_strip() -> Control:
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(0, 112)
+	UIStyle.style_button(btn, Color("#202B52"), false, 24)
+	btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_show_missions()
+	)
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 20
+	row.offset_right = -20
+	row.offset_bottom = -8
+	row.add_theme_constant_override("separation", 14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(row)
+	for m in ProfileStore.todays_missions():
+		var cell := VBoxContainer.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.alignment = BoxContainer.ALIGNMENT_CENTER
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(cell)
+		var t := make_text(ProfileStore.mission_text(m), 24, Color.WHITE)
+		t.autowrap_mode = TextServer.AUTOWRAP_OFF
+		t.clip_text = true
+		cell.add_child(t)
+		cell.add_child(_mission_bar(m))
+	return btn
+
+
+func _mission_bar(m: Dictionary) -> ProgressBar:
+	var done := ProfileStore.mission_paid.has(m["id"])
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(0, 16)
+	bar.max_value = int(m["goal"])
+	bar.value = int(m["goal"]) if done else int(ProfileStore.mission_progress.get(m["id"], 0))
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background", UIStyle._bar_style(Color("#0E1626")))
+	bar.add_theme_stylebox_override("fill", UIStyle._bar_style(UIStyle.EMERALD if done else UIStyle.GOLD))
+	return bar
+
+
+# ------------------------------------------------------------------------------
+# Modals
+# ------------------------------------------------------------------------------
+
+func _show_missions() -> void:
+	var vb := make_modal("TODAY'S MISSIONS")
+	for m in ProfileStore.todays_missions():
+		var done := ProfileStore.mission_paid.has(m["id"])
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 20)
+		vb.add_child(row)
+		var left := VBoxContainer.new()
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(left)
+		var t := make_text(ProfileStore.mission_text(m), 36, Color.WHITE)
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		left.add_child(t)
+		left.add_child(_mission_bar(m))
+		var reward := make_label("DONE" if done else "+%d" % int(m["reward"]), 40, UIStyle.EMERALD if done else UIStyle.GOLD, 8)
+		reward.custom_minimum_size = Vector2(150, 0)
+		row.add_child(reward)
+	vb.add_child(make_text("Rewards are paid at the end of the match. New missions every day.", 28))
+	add_close_button(vb, "DONE")
+
+
+func _show_weekly() -> void:
+	var week := WeeklyHeist.current()
+	var vb := make_modal("WEEKLY HEIST")
+	vb.add_child(make_label(week["title"], 60, UIStyle.CRIMSON.lightened(0.25), 12))
+	vb.add_child(make_text(week["text"], 38, Color.WHITE))
+	var won := ProfileStore.weekly_won == WeeklyHeist.week_number()
+	vb.add_child(make_text("You won this week's heist!" if won else tr("First win this week pays %d coins.") % ProfileStore.WEEKLY_REWARD, 32))
+	vb.add_child(make_text(tr("Days until the next heist: %d") % WeeklyHeist.days_left(), 28))
+	vb.add_child(make_button("PLAY", UIStyle.GOLD, 120, 52, AppRouter.start_weekly, true))
+	vb.add_child(make_button("CLOSE", Color("#3A4670"), 84, 32, close_modal))
+
+
+func _show_profile() -> void:
+	var vb := make_modal(ProfileStore.display_name())
+	var rows := [
+		["Level", str(ProfileStore.level())], ["Matches", str(ProfileStore.matches)], ["Wins", str(ProfileStore.wins)],
+		["Win streak", str(ProfileStore.streak)], ["Best bank", str(ProfileStore.best_bank)],
+	]
+	if not ProfileStore.rating_season.is_empty():
+		rows.append(["Season rank", "%s  %d" % [tr(ProfileStore.rank_name()), ProfileStore.rating]])
+	for r in rows:
+		var row := HBoxContainer.new()
+		vb.add_child(row)
+		var k := make_text(r[0], 36)
+		k.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(k)
+		row.add_child(make_label(r[1], 40))
+	if ProfileStore.account:
+		vb.add_child(make_text("Signed in with Google: your coins and items are safe.", 30, Color("#7CFF9B")))
+		var out := make_button("SIGN OUT", Color("#3A4670"), 84, 32, func() -> void: pass)
+		out.pressed.connect(func() -> void:
+			if out.has_meta("armed"):
+				Store.sign_out()
+				rebuild.call_deferred()
+			else:
+				out.set_meta("armed", true)
+				out.text = "TAP AGAIN TO SIGN OUT")
+		vb.add_child(out)
+	elif Store.available():
+		vb.add_child(make_button("SIGN IN WITH GOOGLE", UIStyle.COBALT, 100, 38, func() -> void:
+			close_modal()
+			Store.sign_in()))
+		vb.add_child(make_text("Keeps your coins and items safe if you lose this phone.", 28))
+	add_close_button(vb, "DONE")
 
 
 func _show_settings_modal() -> void:
-	var vb := _make_modal("SETTINGS")
-	var sfx_check := CheckButton.new()
-	sfx_check.text = "Sound Effects (SFX)"
-	sfx_check.button_pressed = SettingsStore.sfx_enabled
-	sfx_check.add_theme_font_size_override("font_size", 28)
-	sfx_check.toggled.connect(func(on: bool) -> void:
-		SettingsStore.sfx_enabled = on
+	var vb := make_modal("SETTINGS")
+	_add_toggle(vb, "Sound effects", "sfx_enabled")
+	_add_toggle(vb, "Music", "music_enabled")
+	if OS.has_feature("mobile"):
+		_add_toggle(vb, "Vibration", "vibration_enabled")
+	_add_choice(vb, "Bot skill", "bot_skill", {"easy": "EASY", "normal": "NORMAL", "hard": "HARD"})
+	_add_choice(vb, "Bot speed", "bot_turn_delay", {0.8: "SLOW", 0.45: "NORMAL", 0.15: "FAST"})
+	var langs := {"": "AUTO"}
+	langs.merge(SettingsStore.LANGUAGES)
+	_add_choice(vb, "Graphics", "graphics", {"auto": "AUTO", "high": "SHARP", "low": "SMOOTH"}, func() -> void: SettingsStore.auto_quality = 0)
+	_add_choice(vb, "Language", "language", langs, func() -> void:
+		SettingsStore.apply_language()
+		_reopen_settings())
+
+	vb.add_child(make_label("COMFORT", 36, UIStyle.GOLD, 8))
+	_add_toggle(vb, "Crew symbols (colour-blind help)", "crew_symbols")
+	_add_toggle(vb, "Larger text", "large_text", _reopen_settings)
+	_add_toggle(vb, "Left-handed layout", "left_handed")
+	_add_toggle(vb, "Less motion", "reduced_motion")
+
+	if Telemetry.has_news():
+		_add_toggle(vb, "News and events", "news")
+
+	vb.add_child(make_label("PRIVACY", 36, UIStyle.GOLD, 8))
+	_add_toggle(vb, "Share diagnostics", "share_diagnostics", func() -> void:
+		SettingsStore.consent_asked = true
 		SettingsStore.save_settings()
-	)
-	vb.add_child(sfx_check)
-
-	var speed_lbl := Label.new()
-	speed_lbl.text = "Bot Turn Speed: %.2fs" % SettingsStore.bot_turn_delay
-	speed_lbl.add_theme_font_size_override("font_size", 26)
-	vb.add_child(speed_lbl)
-
-	var speed_slider := HSlider.new()
-	speed_slider.min_value = 0.15
-	speed_slider.max_value = 1.0
-	speed_slider.step = 0.05
-	speed_slider.value = SettingsStore.bot_turn_delay
-	speed_slider.value_changed.connect(func(val: float) -> void:
-		SettingsStore.bot_turn_delay = val
-		speed_lbl.text = "Bot Turn Speed: %.2fs" % val
-		SettingsStore.save_settings()
-	)
-	vb.add_child(speed_slider)
-
-	var close_btn := Button.new()
-	close_btn.text = "DONE"
-	close_btn.custom_minimum_size = Vector2(0, 76)
-	close_btn.add_theme_font_size_override("font_size", 28)
-	UIStyle.style_button(close_btn, UIStyle.GOLD, true, 16)
-	close_btn.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
-		_close_modal()
-	)
-	vb.add_child(close_btn)
+		if not SettingsStore.share_diagnostics:
+			Telemetry.forget_everything())
+	vb.add_child(make_button("WHAT IS STORED?", Color("#3A4670"), 80, 30, _show_privacy))
+	add_close_button(vb, "DONE")
 
 
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if _modal_overlay != null:
-			_close_modal()
+func _reopen_settings() -> void:
+	rebuild.call_deferred()
+	_show_settings_modal.call_deferred()
+
+
+func _show_privacy() -> void:
+	var vb := make_modal("YOUR DATA")
+	for line in [
+			"Your progress and settings are saved on this device. Android can keep a copy in your Google backup.",
+			"Online play sends a random id made by the game, the name you typed and your hat and dice. Nothing else.",
+			"Coins and items are kept on our server under that id. If you sign in with Google, only a scrambled account number is added, never your name or email. Google Play and RevenueCat handle payments; we never see your card.",
+			"If you switch on diagnostics, crashes, screens you open and match results go to Google Firebase with a random number, never with your name.",
+			"Ads come from Google AdMob, which can use your phone's advertising id. You can reset or delete that id in Android's settings. The game never asks for your location or contacts."]:
+		var t := make_text(line, 32)
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		vb.add_child(t)
+	if Ads.has_choices():
+		vb.add_child(make_button("AD CHOICES", Color("#3A4670"), 80, 30, Ads.show_choices))
+	var wipe := make_button("DELETE MY DATA", UIStyle.CRIMSON, 90, 34, func() -> void: pass)
+	wipe.pressed.connect(func() -> void:
+		if wipe.has_meta("armed"):
+			Telemetry.forget_everything()
+			NetClient.forget_me()
+			ProfileStore.reset()
+			rebuild.call_deferred()
 		else:
-			get_tree().quit()
+			wipe.set_meta("armed", true)
+			wipe.text = "TAP AGAIN TO DELETE EVERYTHING"
+	)
+	vb.add_child(wipe)
+	add_close_button(vb, "DONE")
+
+
+func _show_consent() -> void:
+	var vb := make_modal("HELP FIX BUGS?")
+	vb.add_child(make_text("May the game send anonymous crash reports and match results to its makers? You can change this any time in Settings.", 36))
+	for choice in [[true, "YES, SHARE"], [false, "NO THANKS"]]:
+		var yes := bool(choice[0])
+		vb.add_child(make_button(choice[1], UIStyle.COBALT, 104, 40, func() -> void:
+			SettingsStore.share_diagnostics = yes
+			SettingsStore.consent_asked = true
+			SettingsStore.save_settings()
+			close_modal()))
+
+
+func _add_toggle(vb: VBoxContainer, text: String, property: String, after: Callable = Callable()) -> void:
+	_add_choice(vb, text, property, {true: "ON", false: "OFF"}, after)
+
+
+## One button that steps through the options.
+func _add_choice(vb: VBoxContainer, text: String, property: String, options: Dictionary, after: Callable = Callable()) -> void:
+	var row := HBoxContainer.new()
+	vb.add_child(row)
+	var lbl := make_text(text, 34, Color.WHITE)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(lbl)
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(250, 76)
+	btn.add_theme_font_size_override("font_size", 32)
+	var keys := options.keys()
+	var paint := func() -> void:
+		var v: Variant = SettingsStore.get(property)
+		btn.text = String(options.get(v, "CUSTOM"))
+		UIStyle.style_button(btn, Color("#3A4670") if v is bool and not v else (UIStyle.EMERALD if v is bool else UIStyle.COBALT), false, 22)
+	paint.call()
+	btn.pressed.connect(func() -> void:
+		SettingsStore.set(property, keys[(keys.find(SettingsStore.get(property)) + 1) % keys.size()])
+		SettingsStore.save_settings()
+		paint.call()
+		AudioManager.play_ui_click()
+		if after.is_valid():
+			after.call()
+	)
+	row.add_child(btn)
+
+
+func go_back() -> void:
+	get_tree().quit()

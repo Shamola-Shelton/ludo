@@ -1,7 +1,8 @@
 class_name Icons
 extends RefCounted
 
-## Blender-rendered PNG icons (res://assets/ui/icons/), replacing emoji glyphs that
+## PNG icons (res://assets/ui/icons/): Blender renders plus the flat `ui_*` glyphs drawn by
+## tools/ui/generate_ui_icons.py. The UI uses no emoji, because they
 ## do not render on every Android font stack.
 
 const ALIASES := {

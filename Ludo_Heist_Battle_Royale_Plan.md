@@ -81,7 +81,7 @@ balance and pacing values for each format.
 
 A match ends immediately when either of the following occurs:
 1.  **Banked Treasure Victory:** A player reaches the mode's banked coin
-    win target (**110 coins** in 1v1 Heist Duel; **140 coins** in
+    win target (**100 coins** in 1v1 Heist Duel; **140 coins** in
     4-player Heist Battle Royale).
 2.  **Survival Victory:** Only one player has at least one active token.
     That player wins.

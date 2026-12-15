@@ -1,0 +1,8 @@
+{
+  "remoteconfig": { "template": "remoteconfig.json" },
+  "auth": {
+    "providers": {
+      "googleSignIn": { "oAuthBrandDisplayName": "Ludo Heist", "supportEmail": "hello@shelnovalabs.com" }
+    }
+  }
+}

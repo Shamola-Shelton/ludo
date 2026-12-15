@@ -1,0 +1,20 @@
+{
+ "start_coins": 300,
+ "earn_per_day": 2000,
+ "tables": {
+  "alley": {"name": "BACK ALLEY", "entry": 50, "prizes": {"2": [90], "4": [120, 60]}}
+ },
+ "daily": [50, 75, 100, 125, 150, 175, 200],
+ "refill": {"below": 50, "coins": 100, "per_day": 3},
+ "products": {
+  "coins_500": {"coins": 500},
+  "coins_3000": {"coins": 3000},
+  "coins_8000": {"coins": 8000},
+  "starter_pack": {"coins": 1000, "item": "outfit/fedora", "once": true},
+  "remove_ads": {"once": true},
+  "premium": {"once": true},
+  "premium_upgrade": {"once": true}
+ },
+ "google_client_id": "1095545371292-6f0u7s1vvp183glq24kuef40umvscvgo.apps.googleusercontent.com",
+ "revenuecat_key": "goog_tQSZzWYiFyLzzyHcMpxgvSdNmap"
+}

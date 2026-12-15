@@ -12,22 +12,34 @@ config_version=5
 
 config/name="Ludo: Heist - Battle Royale"
 config/description="2.5D competitive Ludo-inspired heist board game supporting 1v1 Heist Duel and 4-player Heist Battle Royale."
+config/version="0.9.0"
 run/main_scene="res://scenes/app/MainMenu.tscn"
-config/features=PackedStringArray("4.7", "Mobile")
 config/quit_on_go_back=false
+config/features=PackedStringArray("4.7", "Mobile")
+boot_splash/bg_color=Color(0.043, 0.063, 0.141, 1)
+boot_splash/image="res://assets/ui/splash.png"
+boot_splash/minimum_display_time=1200
+config/icon="res://assets/ui/app_icon.png"
 
 [autoload]
 
 SettingsStore="*res://autoload/SettingsStore.gd"
+LiveConfig="*res://autoload/LiveConfig.gd"
+ProfileStore="*res://autoload/ProfileStore.gd"
+DisplayManager="*res://autoload/DisplayManager.gd"
 AudioManager="*res://autoload/AudioManager.gd"
 AppRouter="*res://autoload/AppRouter.gd"
+NetClient="*res://autoload/NetClient.gd"
+Telemetry="*res://autoload/Telemetry.gd"
+Ads="*res://autoload/Ads.gd"
+Store="*res://autoload/Store.gd"
 
 [display]
 
 window/size/viewport_width=1080
 window/size/viewport_height=1920
-window/size/window_width_override=540
-window/size/window_height_override=960
+window/size/window_width_override=506
+window/size/window_height_override=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
@@ -36,13 +48,20 @@ window/handheld/orientation=1
 
 project/assembly_name="Ludo- Heist - Battle Royale"
 
-[input_devices]
+[editor_plugins]
 
-pointing/emulate_touch_from_mouse=true
+enabled=PackedStringArray("res://addons/ludo_firebase/plugin.cfg")
+
+[gui]
+
+theme/custom_font="res://assets/fonts/Fredoka.ttf"
 
 [rendering]
 
 renderer/rendering_method="mobile"
 textures/vram_compression/import_etc2_astc=true
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=1
 anti_aliasing/quality/msaa_3d=1
 environment/defaults/default_clear_color=Color(0.06, 0.08, 0.14, 1)

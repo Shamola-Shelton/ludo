@@ -1,214 +1,167 @@
 extends Control
 
-## Room Setup screen for 1v1 Heist Duel (Blue vs Yellow) and 4P Heist Battle Royale.
+## Pass & Play setup: pick the format and which crews are played by people on this device.
 
-const SEAT_KEYS := ["blue", "green", "yellow", "red"]
-const SEAT_META := [
-	{ "seat": 0, "name": "BLUE CREW\ntop-right vault", "color": Color("#2E86DE") },
-	{ "seat": 1, "name": "GREEN CREW\nbottom-right vault", "color": Color("#2ECC71") },
-	{ "seat": 2, "name": "YELLOW CREW\nbottom-left vault", "color": Color("#F1C40F") },
-	{ "seat": 3, "name": "RED CREW\ntop-left vault", "color": Color("#E74C3C") },
-]
+const SEAT_KEYS: Array[String] = ["blue", "green", "yellow", "red"]
+const MAX_WIDTH := 1500.0
 
 var _room_size: int = 4
-var _seat_is_human: Dictionary = { 0: true, 1: false, 2: false, 3: false }
-var _btn_2p: Button
-var _btn_4p: Button
-var _seats_container: VBoxContainer
-var _summary_lbl: Label
+var _seat_is_human: Dictionary = {0: true, 1: false, 2: true, 3: false}
+var _engine: RulesEngine
 
 
 func _ready() -> void:
+	_engine = RulesEngine.create_default(1)
 	_room_size = int(AppRouter.match_config.get("room_size", 4))
-	_build_ui()
-	_refresh_room_ui()
+	AudioManager.play_music("menu")
+	DisplayManager.layout_changed.connect(func(_l: bool) -> void: _rebuild.call_deferred())
+	_rebuild()
 
 
-func _build_ui() -> void:
+func _rebuild() -> void:
+	for c in get_children():
+		c.free()
+	var wide := DisplayManager.landscape
 	var bg := ColorRect.new()
-	bg.color = UIStyle.BG_DARK
+	bg.color = Color("#141C3C")
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
+	var side := maxi(40, int((get_viewport_rect().size.x - MAX_WIDTH) * 0.5))
 	var safe := SafeAreaContainer.new()
-	safe.base_margin_left = 44
-	safe.base_margin_right = 44
-	safe.base_margin_top = 56
-	safe.base_margin_bottom = 56
+	safe.base_margin_left = side
+	safe.base_margin_right = side
+	safe.base_margin_top = 40
+	safe.base_margin_bottom = 46
 	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(safe)
-
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 24)
+	vb.add_theme_constant_override("separation", 22 if wide else 34)
 	safe.add_child(vb)
 
 	var header := HBoxContainer.new()
 	vb.add_child(header)
-
-	var back_btn := Button.new()
-	back_btn.text = "← BACK"
-	back_btn.custom_minimum_size = Vector2(180, 72)
-	back_btn.add_theme_font_size_override("font_size", 28)
-	UIStyle.style_button(back_btn, Color(0.18, 0.22, 0.34), false, 14)
-	back_btn.pressed.connect(func() -> void:
+	var back := UIStyle.make_icon_button("ui_back", 92)
+	back.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
 		AppRouter.go_to_main_menu()
 	)
-	header.add_child(back_btn)
-
+	header.add_child(back)
 	var title := Label.new()
-	title.text = "ROOM SETUP"
+	title.text = "PASS & PLAY"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.style_label(title, 56, UIStyle.GOLD, 12)
+	UIStyle.style_label(title, 68, UIStyle.GOLD, 14)
 	header.add_child(title)
+	var balance := Control.new()
+	balance.custom_minimum_size = Vector2(92, 0)
+	header.add_child(balance)
 
-	var dummy := Control.new()
-	dummy.custom_minimum_size = Vector2(180, 0)
-	header.add_child(dummy)
+	var formats := HBoxContainer.new()
+	formats.add_theme_constant_override("separation", 18)
+	vb.add_child(formats)
+	formats.add_child(_format_button(4, "BATTLE ROYALE"))
+	formats.add_child(_format_button(2, "HEIST DUEL"))
 
-	var fmt_panel := PanelContainer.new()
-	fmt_panel.add_theme_stylebox_override("panel", UIStyle.make_panel_style())
-	vb.add_child(fmt_panel)
+	var cfg: Dictionary = _engine.ruleset["room_configs"][str(_room_size)]
+	var summary := Label.new()
+	summary.text = tr("First crew to bank %d coins wins, or the richest after %d rounds.\nTap a crew to switch between player and bot.") % [int(cfg["banked_coin_win_target"]), int(cfg["max_rounds"])]
+	summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UIStyle.style_body(summary, 32, Color("#CBD6F5"))
+	vb.add_child(summary)
 
-	var fmt_vb := VBoxContainer.new()
-	fmt_vb.add_theme_constant_override("separation", 14)
-	fmt_panel.add_child(fmt_vb)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 20)
+	grid.add_theme_constant_override("v_separation", 20)
+	vb.add_child(grid)
+	var player_no := 0
+	for seat in _active_seats():
+		if bool(_seat_is_human[seat]):
+			player_no += 1
+		grid.add_child(_seat_card(seat, player_no, wide))
 
-	var fmt_lbl := Label.new()
-	fmt_lbl.text = "CONTEST FORMAT"
-	UIStyle.style_label(fmt_lbl, 26, UIStyle.TEXT_MUTED, 5)
-	fmt_vb.add_child(fmt_lbl)
-
-	var fmt_row := HBoxContainer.new()
-	fmt_row.add_theme_constant_override("separation", 18)
-	fmt_vb.add_child(fmt_row)
-
-	_btn_2p = Button.new()
-	_btn_2p.text = "1v1 HEIST DUEL\n(2 Players)"
-	_btn_2p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_2p.custom_minimum_size = Vector2(0, 130)
-	_btn_2p.add_theme_font_size_override("font_size", 32)
-	_btn_2p.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
-		_room_size = 2
-		_refresh_room_ui()
-	)
-	fmt_row.add_child(_btn_2p)
-
-	_btn_4p = Button.new()
-	_btn_4p.text = "BATTLE ROYALE\n(4 Players)"
-	_btn_4p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_4p.custom_minimum_size = Vector2(0, 130)
-	_btn_4p.add_theme_font_size_override("font_size", 32)
-	_btn_4p.pressed.connect(func() -> void:
-		AudioManager.play_ui_click()
-		_room_size = 4
-		_refresh_room_ui()
-	)
-	fmt_row.add_child(_btn_4p)
-
-	var seats_panel := PanelContainer.new()
-	seats_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	seats_panel.add_theme_stylebox_override("panel", UIStyle.make_panel_style())
-	vb.add_child(seats_panel)
-
-	var seats_outer := VBoxContainer.new()
-	seats_outer.add_theme_constant_override("separation", 16)
-	seats_panel.add_child(seats_outer)
-
-	var seats_lbl := Label.new()
-	seats_lbl.text = "CREW SEATS (TAP TO TOGGLE HUMAN / BOT)"
-	UIStyle.style_label(seats_lbl, 26, UIStyle.TEXT_MUTED, 5)
-	seats_outer.add_child(seats_lbl)
-
-	_seats_container = VBoxContainer.new()
-	_seats_container.add_theme_constant_override("separation", 14)
-	seats_outer.add_child(_seats_container)
-
-	_summary_lbl = Label.new()
-	_summary_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UIStyle.style_label(_summary_lbl, 28, UIStyle.TEXT_PRIMARY, 6)
-	vb.add_child(_summary_lbl)
-
-	var start_btn := Button.new()
-	start_btn.text = "START HEIST MATCH"
-	start_btn.custom_minimum_size = Vector2(0, 150)
-	start_btn.add_theme_font_size_override("font_size", 50)
-	UIStyle.style_button(start_btn, UIStyle.GOLD, true, 28)
-	start_btn.pressed.connect(func() -> void:
+	var start := Button.new()
+	start.text = "START THE HEIST" if player_no > 0 else "WATCH THE BOTS"
+	start.custom_minimum_size = Vector2(0, 130 if wide else 170)
+	start.add_theme_font_size_override("font_size", 60)
+	UIStyle.style_button(start, UIStyle.GOLD, true, 32)
+	start.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
 		var humans: Array[int] = []
-		for s in _get_active_seats():
-			if bool(_seat_is_human.get(s, false)):
+		for s in _active_seats():
+			if bool(_seat_is_human[s]):
 				humans.append(s)
 		AppRouter.start_match(_room_size, humans)
 	)
-	vb.add_child(start_btn)
+	vb.add_child(start)
 
 
-func _get_active_seats() -> Array[int]:
-	if _room_size == 2:
-		return [0, 2]
-	return [0, 1, 2, 3]
+func _active_seats() -> Array[int]:
+	var seats: Array[int] = []
+	for s in _engine.ruleset["room_configs"][str(_room_size)]["active_seats"]:
+		seats.append(int(s))
+	return seats
 
 
-func _refresh_room_ui() -> void:
-	UIStyle.style_button(_btn_2p, UIStyle.COBALT if _room_size == 2 else Color(0.18, 0.22, 0.34), false, 16)
-	UIStyle.style_button(_btn_4p, UIStyle.GOLD if _room_size == 4 else Color(0.18, 0.22, 0.34), _room_size == 4, 16)
+func _format_button(room_size: int, text: String) -> Button:
+	var on := _room_size == room_size
+	var b := Button.new()
+	b.text = "%s\n%s" % [tr(text), tr("%d CREWS") % room_size]
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 140)
+	b.add_theme_font_size_override("font_size", 40)
+	UIStyle.style_button(b, (UIStyle.GOLD if room_size == 4 else UIStyle.COBALT) if on else Color("#2A3766"), on and room_size == 4, 26)
+	b.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_room_size = room_size
+		_rebuild.call_deferred()
+	)
+	return b
 
-	for child in _seats_container.get_children():
-		child.queue_free()
 
-	var active := _get_active_seats()
-	for meta in SEAT_META:
-		var seat_idx: int = int(meta["seat"])
-		var is_active: bool = active.has(seat_idx)
-		var row_panel := PanelContainer.new()
-		var border_col: Color = meta["color"] if is_active else Color(0.25, 0.28, 0.35, 0.4)
-		var bg_col: Color = Color(0.14, 0.18, 0.28, 0.95) if is_active else Color(0.08, 0.10, 0.15, 0.65)
-		row_panel.add_theme_stylebox_override("panel", UIStyle.make_panel_style(bg_col, border_col, 22, 4, 8, 14, 10))
-		_seats_container.add_child(row_panel)
-
-		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 16)
-		row_panel.add_child(hb)
-
-		var avatar := Icons.make_rect("avatar_" + String(SEAT_KEYS[seat_idx]), Vector2(150, 150))
-		if not is_active:
-			avatar.modulate = Color(0.4, 0.42, 0.48, 0.8)
-		hb.add_child(avatar)
-
-		var name_lbl := Label.new()
-		name_lbl.text = String(meta["name"])
-		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UIStyle.style_label(name_lbl, 34, (meta["color"] as Color).lightened(0.3) if is_active else UIStyle.TEXT_MUTED, 7)
-		hb.add_child(name_lbl)
-
-		var toggle_btn := Button.new()
-		toggle_btn.custom_minimum_size = Vector2(220, 96)
-		toggle_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		toggle_btn.add_theme_font_size_override("font_size", 30)
-		if not is_active:
-			toggle_btn.text = "SEALED"
-			toggle_btn.disabled = true
-			UIStyle.style_button(toggle_btn, Color(0.2, 0.22, 0.28), false, 12)
-		else:
-			var is_human: bool = bool(_seat_is_human.get(seat_idx, false))
-			toggle_btn.text = "HUMAN" if is_human else "BOT"
-			UIStyle.style_button(toggle_btn, UIStyle.EMERALD if is_human else Color(0.28, 0.33, 0.46), is_human, 12)
-			toggle_btn.pressed.connect(func() -> void:
-				AudioManager.play_ui_click()
-				_seat_is_human[seat_idx] = not bool(_seat_is_human.get(seat_idx, false))
-				_refresh_room_ui()
-			)
-		hb.add_child(toggle_btn)
-
-	if _room_size == 2:
-		_summary_lbl.text = "1v1 Heist Duel: Blue vs Yellow\nBank 150 coins or lead after 16 rounds"
-	else:
-		_summary_lbl.text = "4P Battle Royale: all 4 crews\nBank 200 coins or lead after 18 rounds"
+func _seat_card(seat: int, player_no: int, wide: bool) -> Button:
+	var human := bool(_seat_is_human[seat])
+	var col := Color(String(_engine.graph.get_seat(seat)["color_hex"]))
+	var card := Button.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UIStyle.style_button(card, col if human else col.darkened(0.55), false, 34)
+	card.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_seat_is_human[seat] = not human
+		_rebuild.call_deferred()
+	)
+	var box := BoxContainer.new()
+	box.vertical = not wide
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 30 if wide else 8)
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_bottom = -10
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(box)
+	var px := 170.0 if wide else 240.0
+	var av := Icons.make_rect("avatar_" + SEAT_KEYS[seat], Vector2(px, px))
+	av.modulate = Color.WHITE if human else Color(0.7, 0.7, 0.78)
+	box.add_child(av)
+	var txt := VBoxContainer.new()
+	txt.alignment = BoxContainer.ALIGNMENT_CENTER
+	txt.add_theme_constant_override("separation", -4)
+	txt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(txt)
+	var who := Label.new()
+	who.text = tr("PLAYER %d") % player_no if human else "BOT"
+	who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.style_label(who, 52, Color.WHITE if human else Color("#B9C4E6"), 12)
+	txt.add_child(who)
+	var crew := Label.new()
+	crew.text = tr("%s crew") % tr(SEAT_KEYS[seat].capitalize())
+	crew.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.style_body(crew, 30, Color(1, 1, 1, 0.9 if human else 0.65))
+	txt.add_child(crew)
+	return card
 
 
 func _notification(what: int) -> void:

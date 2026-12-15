@@ -10,7 +10,7 @@ enum TurnPhase {
 	MATCH_OVER,
 }
 
-var ruleset_version: String = "1.2.0"
+var ruleset_version: String = "1.6.0"
 var mode_id: String = "heist_battle_royale_4p"
 var room_size: int = 4
 var active_seats: Array[int] = []
@@ -43,6 +43,7 @@ var dynamites: Array[Dictionary] = [] # { id, owner_seat, space_id, turns_remain
 var next_dynamite_id: int = 1
 
 var grand_heist_state: String = "inactive" # "inactive" | "countdown" | "active" | "claimed" | "secured"
+var crown_banked_round: int = 0            # last round in which the crown was banked
 
 
 func get_current_seat() -> int:
@@ -116,4 +117,58 @@ func to_dict() -> Dictionary:
 		"board_gadgets": board_gadgets.duplicate(true),
 		"dynamites": dynamites.duplicate(true),
 		"grand_heist_state": grand_heist_state,
+		"crown_banked_round": crown_banked_round,
+		"next_dynamite_id": next_dynamite_id,
 	}
+
+
+## Rebuilds a state from to_dict(), including one that has been through JSON (where numbers
+## arrive as floats and dictionary keys as strings). Used by online play and replays.
+static func from_dict(d: Dictionary) -> MatchState:
+	var st := MatchState.new()
+	st.ruleset_version = String(d.get("ruleset_version", ""))
+	st.mode_id = String(d.get("mode_id", ""))
+	st.grand_heist_state = String(d.get("grand_heist_state", "inactive"))
+	st.end_reason = String(d.get("end_reason", ""))
+	st.gadget_used_this_turn = bool(d.get("gadget_used_this_turn", false))
+	st.is_draw = bool(d.get("is_draw", false))
+	for key in ["room_size", "current_seat_index", "round_number", "max_rounds", "banked_coin_win_target",
+			"match_version", "last_dice_roll", "consecutive_sixes", "winner_seat", "crown_banked_round", "next_dynamite_id"]:
+		st.set(key, int(d.get(key, 0)))
+	st.phase = int(d.get("phase", 0)) as TurnPhase
+	for s in d.get("active_seats", []):
+		st.active_seats.append(int(s))
+
+	var raw_players: Dictionary = d.get("players", {})
+	for key in raw_players.keys():
+		var p: Dictionary = (raw_players[key] as Dictionary).duplicate(true)
+		for f in ["seat", "secured_loot", "total_collected"]:
+			p[f] = int(p.get(f, 0))
+		var tokens: Array[Dictionary] = []
+		for raw in p.get("tokens", []):
+			var t: Dictionary = raw
+			for f in ["id", "seat", "slot", "space_id"]:
+				t[f] = int(t[f])
+			tokens.append(t)
+			st.tokens_by_id[int(t["id"])] = t
+		p["tokens"] = tokens
+		st.players[int(key)] = p
+
+	var raw_loot: Dictionary = d.get("board_treasures", {})
+	for key in raw_loot.keys():
+		st.board_treasures[int(key)] = (raw_loot[key] as Array).duplicate()
+	var raw_crates: Dictionary = d.get("board_gadgets", {})
+	for key in raw_crates.keys():
+		st.board_gadgets[int(key)] = String(raw_crates[key])
+	for raw in d.get("dynamites", []):
+		var dyn: Dictionary = (raw as Dictionary).duplicate()
+		for f in ["id", "owner_seat", "space_id", "turns_remaining"]:
+			dyn[f] = int(dyn[f])
+		st.dynamites.append(dyn)
+	return st
+
+
+## Short fingerprint of the whole state. The online test compares server and phones with it
+## after every action. Slow (about 3 ms), so real matches don't use it.
+func checksum() -> int:
+	return JSON.stringify(MatchState.from_dict(JSON.parse_string(JSON.stringify(to_dict()))).to_dict(), "", true).hash()

@@ -1,0 +1,61 @@
+// The Android half of Firebase, AdMob, sign-in and purchases. `gradlew installPlugin` puts the result into the
+// game as client/addons/ludo_firebase/ludo-firebase.aar. Needed only after a change in here.
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.library' version '8.6.1'
+}
+
+// What Google's own Gradle plugin does: turn google-services.json into resources
+def config = new JsonSlurper().parse(file('../google-services.json'))
+def app = config.client[0]
+def ads = new JsonSlurper().parse(file('../../client/data/ads.json'))
+
+// Keep in step with client/addons/ludo_firebase/export_plugin.gd
+def libraries = [
+    'com.google.firebase:firebase-analytics:24.0.0',
+    'com.google.firebase:firebase-crashlytics:21.1.1',
+    'com.google.firebase:firebase-crashlytics-ndk:21.1.1',
+    'com.google.firebase:firebase-messaging:26.0.3',
+    'com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0',
+    'com.google.android.ump:user-messaging-platform:4.0.0',
+    'com.revenuecat.purchases:purchases:11.9.0',
+    'androidx.credentials:credentials:1.6.0',
+    'androidx.credentials:credentials-play-services-auth:1.6.0',
+    'com.google.android.libraries.identity.googleid:googleid:1.2.1',
+]
+
+android {
+    namespace 'com.ludoheist.firebase'
+    compileSdk 36
+    buildFeatures { resValues true }
+    defaultConfig {
+        minSdk 24
+        manifestPlaceholders = [admobAppId: ads.app_id]
+        resValue 'string', 'google_app_id', app.client_info.mobilesdk_app_id
+        resValue 'string', 'gcm_defaultSenderId', config.project_info.project_number
+        resValue 'string', 'google_api_key', app.api_key[0].current_key
+        resValue 'string', 'google_crash_reporting_api_key', app.api_key[0].current_key
+        resValue 'string', 'project_id', config.project_info.project_id
+        resValue 'string', 'google_storage_bucket', config.project_info.storage_bucket
+        // Crashlytics refuses to start without an id. Nothing is obfuscated, so it never changes.
+        resValue 'string', 'com.google.firebase.crashlytics.mapping_file_id', '00000000000000000000000000000000'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    compileOnly 'org.godotengine:godot:4.7.2.stable'
+    libraries.each { implementation it }
+}
+
+tasks.register('installPlugin', Copy) {
+    dependsOn 'assembleRelease'
+    from layout.buildDirectory.dir('outputs/aar')
+    include '*-release.aar'
+    rename { 'ludo-firebase.aar' }
+    into '../../client/addons/ludo_firebase'
+}

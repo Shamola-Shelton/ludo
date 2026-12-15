@@ -1,0 +1,11 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "ludo-heist",
+	"main": "src/index.js",
+	"compatibility_date": "2026-06-01",
+	// Errors only. Request logs would store network addresses, which docs/PRIVACY.md rules out.
+	"observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+	"durable_objects": { "bindings": [{ "name": "GAME", "class_name": "Game" }] },
+	// "sqlite" classes are the ones the free plan includes
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Game"] }]
+}

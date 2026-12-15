@@ -5,6 +5,44 @@ extends RefCounted
 ## Shield shatter, Vault Gate coin burst) using lightweight mobile-friendly meshes.
 
 
+const RAY_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, shadows_disabled, cull_disabled, depth_draw_never;
+uniform vec4 tint : source_color = vec4(1.0, 0.8, 0.3, 1.0);
+uniform float strength = 1.0;
+uniform float spin = 0.5;
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	float a = atan(p.y, p.x);
+	float rays = 0.55 + 0.45 * sin(a * 12.0 + TIME * spin) * sin(a * 7.0 - TIME * spin * 0.6);
+	float body = pow(clamp(1.0 - r, 0.0, 1.0), 1.5);
+	ALBEDO = tint.rgb * rays * body * strength * 1.6;
+}
+"""
+
+static var _ray_shader: Shader = null
+
+
+## Flat burst of light lying on the board. The camera looks down steeply, so light columns
+## read as fans; a disc of rays reads as a glow from any side.
+static func make_ray_disc(col: Color, radius: float, strength: float = 1.0) -> MeshInstance3D:
+	if _ray_shader == null:
+		_ray_shader = Shader.new()
+		_ray_shader.code = RAY_SHADER
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2.ONE * radius * 2.0
+	mi.mesh = pm
+	var m := ShaderMaterial.new()
+	m.shader = _ray_shader
+	m.set_shader_parameter("tint", col)
+	m.set_shader_parameter("strength", strength)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
 static func spawn_blaster_beam(parent: Node3D, from_pos: Vector3, to_pos: Vector3) -> void:
 	var p0 := from_pos + Vector3(0.0, 0.55, 0.0)
 	var p1 := to_pos + Vector3(0.0, 0.55, 0.0)
