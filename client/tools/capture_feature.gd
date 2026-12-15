@@ -18,14 +18,16 @@ func _run() -> void:
 	for b in menu.find_children("*", "Button", true, false):
 		(b as Button).modulate.a = 0.0
 	for p in menu.find_children("*", "PanelContainer", true, false):
-		if p.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text.is_valid_int()):
-			(p as PanelContainer).modulate.a = 0.0
+		var pc := p as PanelContainer
+		# Keep only the BATTLE ROYALE ribbon panel inside the logo
+		if not pc.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return (l as Label).text == "BATTLE ROYALE"):
+			pc.modulate.a = 0.0
 	for l in menu.find_children("*", "Label", true, false):
 		if (l as Label).text == "LUDO:HEIST":
 			var logo := l.get_parent() as Control
 			logo.pivot_offset = logo.size * 0.5
-			logo.scale = Vector2.ONE * 1.5
-			logo.position += Vector2(-110.0, 330.0)
+			logo.scale = Vector2.ONE * 1.42
+			logo.position += Vector2(-36.0, 290.0)
 	for _i in range(4):
 		await process_frame
 	root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0])

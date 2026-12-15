@@ -1,12 +1,64 @@
 extends AppScreen
 
-## Home screen: the live 3D vault, one big PLAY button, a card that says what PLAY starts, and
-## four shortcuts. Everything else is one tap away. Landscape puts the controls beside the scene.
+## Home screen: illustrated bank-vault hero key art with live atmospheric 2D VFX, one big PLAY
+## button, a card that says what PLAY starts, and four shortcuts. Everything else is one tap away.
+## Landscape frames the hero art beside the menu column.
 
 const COLUMN_WIDTH := 680.0
-const HERO_BOTTOM := 0.74
-const BACK := Color("#141C3C")
+const BACK := Color("#0F152A")
 const NAVY := Color("#3A4670")
+const HOME_HERO_TEX := "res://assets/ui/home_hero.png"
+
+const VAULT_RAYS_SHADER := """
+shader_type canvas_item;
+render_mode blend_add;
+uniform vec2 center = vec2(0.47, 0.44);
+uniform float speed = 0.14;
+uniform float strength = 0.24;
+void fragment() {
+	vec2 p = UV - center;
+	p.x *= 0.65;
+	float dist = length(p);
+	float ang = atan(p.y, p.x);
+	float rays = 0.5 + 0.5 * sin(ang * 10.0 + TIME * speed);
+	float rays2 = 0.5 + 0.5 * sin(ang * 6.0 - TIME * speed * 0.7);
+	float beam = mix(rays, rays2, 0.45);
+	float pulse = 0.88 + 0.12 * sin(TIME * 1.4);
+	float core = smoothstep(0.52, 0.0, dist);
+	float glow = smoothstep(0.32, 0.0, dist) * 0.35;
+	float a = (core * beam * 0.65 + glow) * strength * pulse;
+	COLOR = vec4(1.0, 0.78, 0.30, a);
+}
+"""
+
+const SHEEN_SHADER := """
+shader_type canvas_item;
+render_mode blend_add;
+uniform float speed = 0.42;
+void fragment() {
+	float cycle = fract(TIME * speed);
+	float pos = cycle * 2.8 - 0.6;
+	float diag = UV.x + UV.y * 0.35;
+	float band = smoothstep(0.14, 0.0, abs(diag - pos));
+	float edge = smoothstep(0.0, 0.12, UV.y) * smoothstep(1.0, 0.82, UV.y);
+	COLOR = vec4(1.0, 0.96, 0.82, band * edge * 0.28);
+}
+"""
+
+const GLINT_SHADER := """
+shader_type canvas_item;
+render_mode blend_add;
+uniform float phase = 0.0;
+void fragment() {
+	vec2 p = (UV - vec2(0.5)) * 2.0;
+	float twinkle = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(TIME * 2.6 + phase), 3.0);
+	float h = exp(-abs(p.y) * 9.0) * smoothstep(1.0, 0.0, abs(p.x));
+	float v = exp(-abs(p.x) * 9.0) * smoothstep(1.0, 0.0, abs(p.y));
+	float c = exp(-length(p) * 3.8);
+	float a = clamp((h + v + c * 1.2) * twinkle, 0.0, 1.0);
+	COLOR = vec4(1.0, 0.94, 0.68, a);
+}
+"""
 
 ## What PLAY can start. The last one chosen is remembered (SettingsStore.home_mode).
 const MODES := [
@@ -18,11 +70,8 @@ const MODES := [
 	{"id": "pass", "title": "PASS & PLAY", "icon": "ui_people", "color": Color("#7B4FD0")},
 ]
 
-const HERO_STILL := "res://assets/ui/hero_still.webp"
-
-var _hero: SubViewportContainer = null   # kept between rebuilds: the 3D scene is costly to make
-var _hero_look := ""
 var _stale := false
+var _warmed := false
 
 
 func has_banner() -> bool:
@@ -90,30 +139,28 @@ func rebuild() -> void:
 	if not is_inside_tree():
 		return
 	wide = DisplayManager.landscape
-	var look := "%s %s" % [wide, ProfileStore.equipped_id("outfit")]
-	if look != _hero_look:
-		_hero = null
-		_hero_look = look
 	for c in get_children():
-		if c != _hero:
-			c.free()
+		c.free()
 	_modal_overlay = null
 	var bg := ColorRect.new()
 	bg.color = BACK
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	_build_hero(wide)
+	if not _warmed:
+		_warmed = true
+		AppRouter.warm_up()
 
 	var safe := SafeAreaContainer.new()
-	safe.base_margin_left = 48
-	safe.base_margin_right = 48
-	safe.base_margin_top = 34
-	safe.base_margin_bottom = 40
+	safe.base_margin_left = 44
+	safe.base_margin_right = 44
+	safe.base_margin_top = 30
+	safe.base_margin_bottom = 32
 	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(safe)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 22 if wide else 34)
+	col.add_theme_constant_override("separation", 18 if wide else 22)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if wide:
 		col.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -121,7 +168,7 @@ func rebuild() -> void:
 	safe.add_child(col)
 
 	col.add_child(_build_top_bar())
-	col.add_child(_build_logo(104 if wide else 168))
+	col.add_child(_build_logo(104 if wide else 160))
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -134,13 +181,10 @@ func rebuild() -> void:
 		col.add_child(board)
 
 	var mode := _mode(SettingsStore.home_mode)
-	var card := _mode_card(mode, 128 if wide else 148, _show_modes)
-	(card.get_meta("row") as Control).add_child(_glyph("ui_down", 52, Color(1, 1, 1, 0.75)))
+	var card := _mode_card(mode, 124 if wide else 138, _show_modes)
+	(card.get_meta("row") as Control).add_child(_glyph("ui_down", 50, Color(1, 1, 1, 0.82)))
 	col.add_child(card)
-	col.add_child(_build_play(168 if wide else 208))
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 0 if wide else 6)
-	col.add_child(gap)
+	col.add_child(_build_play(162 if wide else 192))
 	col.add_child(_build_nav())
 
 
@@ -187,12 +231,16 @@ func _mode_card(mode: Dictionary, height: int, on_press: Callable, chosen: bool 
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(0, height)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UIStyle.style_button(b, Color("#25315C"), false, 34)
-	if chosen:
-		for state in ["normal", "hover", "pressed"]:
-			var sb := b.get_theme_stylebox(state) as StyleBoxFlat
-			sb.border_color = UIStyle.GOLD
-			sb.set_border_width_all(5)
+	UIStyle.style_button(b, Color("#1D2952"), false, 32)
+	for state in ["normal", "hover", "pressed"]:
+		var sb := b.get_theme_stylebox(state) as StyleBoxFlat
+		sb.bg_color = Color(0.12, 0.17, 0.34, 0.94) if state == "normal" else sb.bg_color
+		sb.border_color = UIStyle.GOLD if chosen else Color("#4C66A8")
+		sb.set_border_width_all(5 if chosen else 3)
+		sb.border_width_bottom = 9 if chosen else 8
+		sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+		sb.shadow_size = 14
+		sb.shadow_offset = Vector2(0, 6)
 	UIStyle.add_press(b)
 	b.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
@@ -263,6 +311,16 @@ func _build_play(height: int) -> Button:
 		sb.shadow_size = 34
 		sb.shadow_offset = Vector2(0, 4)
 	UIStyle.add_gloss(b, 46.0, true)
+	if not SettingsStore.reduced_motion:
+		var sheen := ColorRect.new()
+		sheen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sm := ShaderMaterial.new()
+		sm.shader = Shader.new()
+		sm.shader.code = SHEEN_SHADER
+		sheen.material = sm
+		b.clip_contents = true
+		b.add_child(sheen)
 	UIStyle.add_press(b)
 	var lbl := make_label("PLAY", 112, Color.WHITE, 26)
 	lbl.add_theme_color_override("font_outline_color", Color("#7A3F04"))
@@ -280,8 +338,10 @@ func _build_play(height: int) -> Button:
 
 
 func _build_nav() -> Control:
+	var dock := PanelContainer.new()
+	dock.add_theme_stylebox_override("panel", UIStyle.make_panel_style(Color(0.08, 0.12, 0.25, 0.88), Color("#364B82"), 34, 2, 6, 14, 10))
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 10)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var paid := 0
 	for m in ProfileStore.todays_missions():
@@ -291,7 +351,8 @@ func _build_nav() -> Control:
 	row.add_child(_nav_button("ONLINE", "ui_globe", Color("#23A85C"), AppRouter.go_to_online))
 	row.add_child(_nav_button("SHOP", "ui_shop", Color("#7B4FD0"), AppRouter.go_to_shop))
 	row.add_child(_nav_button("LEARN", "ui_school", Color("#2E86DE"), AppRouter.go_to_school))
-	return row
+	dock.add_child(row)
+	return dock
 
 
 func _nav_button(title: String, icon: String, color: Color, on_press: Callable, badge: String = "") -> Button:
@@ -299,7 +360,7 @@ func _nav_button(title: String, icon: String, color: Color, on_press: Callable, 
 	b.flat = true
 	b.focus_mode = Control.FOCUS_NONE
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.custom_minimum_size = Vector2(0, 150 if wide else 172)
+	b.custom_minimum_size = Vector2(0, 142 if wide else 156)
 	UIStyle.add_press(b)
 	b.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
@@ -331,82 +392,139 @@ func _nav_button(title: String, icon: String, color: Color, on_press: Callable, 
 
 
 func _build_hero(wide: bool) -> void:
-	if _hero != null:
-		move_child(_hero, -1)
-		_build_hero_fade(wide)
-		return
-	var hero_box := SubViewportContainer.new()
-	_hero = hero_box
-	hero_box.stretch = true
-	hero_box.set_anchors_preset(Control.PRESET_FULL_RECT if wide else Control.PRESET_TOP_WIDE)
-	if not wide:
-		hero_box.anchor_bottom = HERO_BOTTOM
-	hero_box.offset_bottom = 0
-	hero_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(hero_box)
-	var vp := SubViewport.new()
-	vp.own_world_3d = true
-	vp.msaa_3d = Viewport.MSAA_2X   # the same as in a match: other settings cost the phone seconds
-	hero_box.add_child(vp)
-	var hero := MenuHero3D.new()
-	hero.name = "MenuHero"
-	hero.view_shift = 3.0 if wide else 0.0
-	vp.add_child(hero)
-	_cover_until_drawn(hero_box)
+	var stage := Control.new()
+	stage.clip_contents = true
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if wide:
+		stage.anchor_right = 0.72
+	add_child(stage)
+
+	var art := TextureRect.new()
+	art.texture = load(HOME_HERO_TEX)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if not SettingsStore.reduced_motion:
+		# Slight bleed so subtle breathing zoom never exposes edges
+		art.offset_left = -18
+		art.offset_top = -24
+		art.offset_right = 18
+		art.offset_bottom = 24
+		art.resized.connect(func() -> void: art.pivot_offset = art.size * 0.5)
+		var tw := art.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(art, "scale", Vector2(1.024, 1.024), 5.5)
+		tw.tween_property(art, "scale", Vector2(1.0, 1.0), 5.5)
+	stage.add_child(art)
+
+	# Animated golden volumetric rays pulsing out of the open bank vault
+	var rays := ColorRect.new()
+	rays.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rays.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rm := ShaderMaterial.new()
+	rm.shader = Shader.new()
+	rm.shader.code = VAULT_RAYS_SHADER
+	rm.set_shader_parameter("center", Vector2(0.46, 0.44))
+	rm.set_shader_parameter("speed", 0.0 if SettingsStore.reduced_motion else 0.16)
+	rm.set_shader_parameter("strength", 0.24)
+	rays.material = rm
+	stage.add_child(rays)
+
+	# Drifting golden dust motes & treasure sparkles
+	if not SettingsStore.reduced_motion:
+		var dust_holder := Control.new()
+		dust_holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		dust_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		stage.add_child(dust_holder)
+		var p := _make_gold_sparkles()
+		dust_holder.add_child(p)
+		dust_holder.resized.connect(func() -> void:
+			p.position = Vector2(dust_holder.size.x * 0.5, dust_holder.size.y * 0.56)
+			p.emission_rect_extents = Vector2(dust_holder.size.x * 0.42, dust_holder.size.y * 0.24))
+
 	_build_hero_fade(wide)
 
 
-## The first 3D frame takes a phone some seconds. Until then the same scene shows as a picture.
-func _cover_until_drawn(hero_box: Control) -> void:
-	var cover := ColorRect.new()
-	cover.color = BACK
-	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hero_box.add_child(cover)
-	if not wide:
-		var still := TextureRect.new()
-		still.texture = load(HERO_STILL)
-		still.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		still.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		still.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		still.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		cover.add_child(still)
-	if DisplayServer.get_name() == "headless":
-		return
-	for _i in range(4):
-		await RenderingServer.frame_post_draw
-	var hero := hero_box.find_child("MenuHero", true, false) as MenuHero3D if is_instance_valid(hero_box) else null
-	if hero != null:
-		AppRouter.warm_up(hero)
-	if is_instance_valid(cover):
-		var tween := cover.create_tween()
-		tween.tween_property(cover, "modulate:a", 0.0, 0.4)
-		tween.tween_callback(cover.queue_free)
+func _make_gold_sparkles() -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.amount = 28
+	p.lifetime = 5.5
+	p.preprocess = 5.5
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = Vector2(420.0, 380.0)
+	p.direction = Vector2(0, -1)
+	p.spread = 22.0
+	p.gravity = Vector2(0, -4.0)
+	p.initial_velocity_min = 18.0
+	p.initial_velocity_max = 52.0
+	p.scale_amount_min = 0.45
+	p.scale_amount_max = 1.25
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.25, 0.72, 1.0])
+	grad.colors = PackedColorArray([
+		Color(1.0, 0.90, 0.45, 0.0),
+		Color(1.0, 0.92, 0.58, 0.9),
+		Color(1.0, 0.80, 0.30, 0.75),
+		Color(1.0, 0.75, 0.25, 0.0),
+	])
+	p.color_ramp = grad
+	var dot := GradientTexture2D.new()
+	dot.width = 24
+	dot.height = 24
+	dot.fill = GradientTexture2D.FILL_RADIAL
+	dot.fill_from = Vector2(0.5, 0.5)
+	dot.fill_to = Vector2(1.0, 0.5)
+	var dg := Gradient.new()
+	dg.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
+	dg.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 0.92, 0.65, 0.65), Color(1, 0.85, 0.4, 0.0)])
+	dot.gradient = dg
+	p.texture = dot
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	p.material = mat
+	return p
 
 
-## Blends the scene into the button area.
+## Blends the hero art cleanly into the top bar and the bottom/side control area.
 func _build_hero_fade(wide: bool) -> void:
+	# Soft top vignette so the status bar and logo always have crisp contrast
+	var top_fade := TextureRect.new()
+	var tg := Gradient.new()
+	tg.set_color(0, Color(BACK, 0.72))
+	tg.set_color(1, Color(BACK, 0.0))
+	var tgt := GradientTexture2D.new()
+	tgt.gradient = tg
+	tgt.fill_from = Vector2(0, 0)
+	tgt.fill_to = Vector2(0, 1)
+	top_fade.texture = tgt
+	top_fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	top_fade.stretch_mode = TextureRect.STRETCH_SCALE
+	top_fade.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top_fade.anchor_bottom = 0.24
+	top_fade.offset_bottom = 0
+	top_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(top_fade)
+
 	var fade := TextureRect.new()
 	var grad := Gradient.new()
-	grad.set_color(0, Color(BACK, 0.0))
-	grad.set_color(1, Color(BACK, 0.94 if wide else 1.0))
+	grad.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	grad.colors = PackedColorArray([Color(BACK, 0.0), Color(BACK, 0.82 if wide else 0.72), Color(BACK, 0.98 if wide else 0.96)])
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
 	gt.fill_from = Vector2.ZERO
-	gt.fill_to = Vector2(0.4, 0) if wide else Vector2(0, 1)
+	gt.fill_to = Vector2(0.55, 0) if wide else Vector2(0, 1)
 	fade.texture = gt
 	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	fade.stretch_mode = TextureRect.STRETCH_SCALE
 	if wide:
 		fade.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-		fade.offset_left = -COLUMN_WIDTH - 240.0
+		fade.offset_left = -COLUMN_WIDTH - 260.0
 		fade.offset_right = 0
 	else:
-		fade.set_anchors_preset(Control.PRESET_TOP_WIDE)
-		fade.anchor_top = HERO_BOTTOM - 0.2
-		fade.anchor_bottom = HERO_BOTTOM + 0.005
+		fade.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		fade.anchor_top = 0.64
 		fade.offset_top = 0
-		fade.offset_bottom = 0
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(fade)
 
@@ -508,6 +626,28 @@ func _build_logo(font_size: int) -> Control:
 	title.material = gold
 	title.resized.connect(func() -> void: gold.set_shader_parameter("height", title.size.y))
 	vb.add_child(title)
+	if not SettingsStore.reduced_motion:
+		for g in [[Vector2(0.08, 0.14), 0.0, 56.0], [Vector2(0.46, 0.06), 2.1, 64.0], [Vector2(0.91, 0.18), 4.2, 54.0]]:
+			var glint := ColorRect.new()
+			glint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var sz := float(g[2]) * (float(font_size) / 160.0)
+			glint.custom_minimum_size = Vector2(sz, sz)
+			glint.size = Vector2(sz, sz)
+			glint.set_anchors_preset(Control.PRESET_TOP_LEFT)
+			glint.anchor_left = float((g[0] as Vector2).x)
+			glint.anchor_right = glint.anchor_left
+			glint.anchor_top = float((g[0] as Vector2).y)
+			glint.anchor_bottom = glint.anchor_top
+			glint.offset_left = -sz * 0.5
+			glint.offset_right = sz * 0.5
+			glint.offset_top = -sz * 0.5
+			glint.offset_bottom = sz * 0.5
+			var gm := ShaderMaterial.new()
+			gm.shader = Shader.new()
+			gm.shader.code = GLINT_SHADER
+			gm.set_shader_parameter("phase", float(g[1]))
+			glint.material = gm
+			title.add_child(glint)
 	var ribbon := UIStyle.make_ribbon("BATTLE ROYALE", int(font_size * 0.32))
 	ribbon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var panel := ribbon.get_child(ribbon.get_child_count() - 1) as PanelContainer

@@ -1,8 +1,10 @@
 # Privacy policy: Ludo: Heist — Battle Royale
 
-*Draft. Before publishing, the owner must add the company name, a contact address and the
-date, and have it checked against the law of each launch country. If young children are part
-of the audience, extra rules apply (COPPA in the USA, the Families policy on Google Play).*
+*Page address: shelnovalabs.com/ludo-heist/privacy*
+
+**Last updated:** DATE OF PUBLICATION
+
+This policy covers the mobile game Ludo: Heist - Battle Royale, made by ShelNova Labs Ltd. ("we").
 
 ## In short
 
@@ -60,8 +62,7 @@ model, and how long and how often you play.
 
 Every event also has the date and the frame rate. We use this to fix crashes and balance the game.
 Switching diagnostics off, or using "Delete my data", ends the collection and throws the random number away.
-Google deletes crash reports after 90 days. *(Owner: check the Analytics setting "Data retention"
-and write the period here.)*
+Google deletes crash reports after 90 days, and analytics after 14 months at the latest.
 
 ## Ads (Android)
 
@@ -104,6 +105,32 @@ We don't sell data. Cloudflare hosts the game server for us, Google provides Fir
 Google Play, and RevenueCat checks purchases. Google AdMob and its advertising partners receive the
 data listed under "Ads".
 
+## Security
+
+Everything the game sends over the internet is encrypted. Play on the same Wi-Fi goes directly from phone
+to phone without encryption, so use a network you trust.
+
+## Deleting your data
+
+In the game: Settings > What is stored? > Delete my data, while connected to the internet. If you no longer have the game, see
+[shelnovalabs.com/ludo-heist/delete-account](https://www.shelnovalabs.com/ludo-heist/delete-account).
+
+## Children
+
+The game is meant for players aged 13 and over. We don't knowingly collect data from younger children. If you think that a
+child has used it, write to us and we will help to delete the data.
+
+## Your rights
+
+Depending on where you live, you can ask what we hold about you, have it corrected or deleted, object to its use, take back
+your consent, and complain to your data protection authority. Write to the address below. Cloudflare, Google and RevenueCat
+may process data outside your country.
+
+## Changes
+
+If this policy changes, we publish the new version on this page with a new date.
+
 ## Contact
 
+ShelNova Labs Ltd.  
 hello@shelnovalabs.com

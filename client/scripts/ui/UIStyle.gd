@@ -245,8 +245,10 @@ static func make_crew_card(seat_key: String, col: Color, tall: bool) -> Control:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.custom_minimum_size = CARD_TALL if tall else CARD_WIDE
 	root.size = root.custom_minimum_size
-	var style := make_panel_style(Color(0.05, 0.07, 0.16, 0.74), Color(1, 1, 1, 0.16), 26, 4, 4, 12, 8)
-	style.shadow_size = 0
+	var style := make_panel_style(Color(0.06, 0.09, 0.20, 0.84), Color(1, 1, 1, 0.22), 26, 4, 6, 12, 8)
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(0, 4)
 	root.add_theme_stylebox_override("panel", style)
 
 	var box := BoxContainer.new()
@@ -263,12 +265,12 @@ static func make_crew_card(seat_key: String, col: Color, tall: bool) -> Control:
 	box.add_child(av_col)
 	var ring := PanelContainer.new()
 	ring.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var ring_style := _circle_style(col.darkened(0.2), Color.WHITE, 5, 60)
-	ring_style.set_content_margin_all(5)
+	var ring_style := _circle_style(col.darkened(0.25), Color.WHITE, 4, 60)
+	ring_style.set_content_margin_all(2)
 	ring.add_theme_stylebox_override("panel", ring_style)
 	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	av_col.add_child(ring)
-	var av := Icons.make_rect("avatar_" + seat_key, Vector2(98, 98))
+	var av := Icons.make_rect("avatar_" + seat_key, Vector2(102, 102))
 	ring.add_child(av)
 	var who := Label.new()
 	who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -347,7 +349,10 @@ static func update_crew_card(refs: Dictionary, data: Dictionary) -> void:
 	var held: Array = data.get("gadgets", [])
 	for i in range(2):
 		(refs["gadgets"][i] as TextureRect).texture = Icons.get_icon(String(held[i])) if i < held.size() and alive else null
-	(refs["style"] as StyleBoxFlat).border_color = Color.WHITE if active else Color(1, 1, 1, 0.16)
+	var card_style := refs["style"] as StyleBoxFlat
+	card_style.border_color = GOLD if active else Color(1, 1, 1, 0.22)
+	card_style.shadow_color = Color(1.0, 0.78, 0.20, 0.45) if active else Color(0.0, 0.0, 0.0, 0.35)
+	card_style.shadow_size = 16 if active else 8
 	(refs["ring_style"] as StyleBoxFlat).border_color = GOLD if active else Color(1, 1, 1, 0.85)
 	(refs["root"] as Control).modulate = Color.WHITE if alive else Color(0.6, 0.6, 0.66, 0.85)
 

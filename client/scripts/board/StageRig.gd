@@ -47,18 +47,18 @@ func _setup_environment() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#0B1024")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#C3CFF2")
-	env.ambient_light_energy = 0.42
+	env.ambient_light_color = Color("#B8C8F2")
+	env.ambient_light_energy = 0.44
 	# Linear keeps the crew colours pure; the light energies below add up to about 1.0 on an
 	# upward-facing surface, so pale tiles stay cream instead of clipping to white.
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.glow_enabled = true
-	env.glow_intensity = 0.6
-	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 1.1
+	env.glow_intensity = 0.72
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 0.95
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.08
-	env.adjustment_contrast = 1.03
+	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.05
 	env_node.environment = env
 	environment = env
 
@@ -66,23 +66,32 @@ func _setup_environment() -> void:
 func _setup_lights() -> void:
 	var key := DirectionalLight3D.new()
 	key.name = "KeyLight"
-	key.light_color = Color("#FFF0DA")
-	key.light_energy = 0.78
+	key.light_color = Color("#FFF3DC")
+	key.light_energy = 0.84
 	key.shadow_enabled = true
-	key.shadow_blur = 1.6
-	key.shadow_opacity = 0.6
+	key.shadow_blur = 1.8
+	key.shadow_opacity = 0.64
 	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	key.directional_shadow_max_distance = 160.0
-	key.rotation_degrees = Vector3(-56.0, -28.0, 0.0)
+	key.rotation_degrees = Vector3(-54.0, -30.0, 0.0)
 	add_child(key)
 
 	var fill := DirectionalLight3D.new()
 	fill.name = "FillLight"
-	fill.light_color = Color("#8FB0FF")
-	fill.light_energy = 0.22
+	fill.light_color = Color("#7DA8FF")
+	fill.light_energy = 0.25
 	fill.shadow_enabled = false
-	fill.rotation_degrees = Vector3(-30.0, 150.0, 0.0)
+	fill.rotation_degrees = Vector3(-28.0, 148.0, 0.0)
 	add_child(fill)
+
+	var vault_light := OmniLight3D.new()
+	vault_light.name = "VaultCenterLight"
+	vault_light.light_color = Color("#FFD478")
+	vault_light.light_energy = 1.35
+	vault_light.omni_range = 6.5
+	vault_light.omni_attenuation = 1.5
+	vault_light.position = Vector3(0.0, 2.3, 0.0)
+	add_child(vault_light)
 
 
 ## Fits `outline` (world points) inside `target` (viewport pixels), looking along `view_yaw`.

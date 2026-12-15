@@ -77,7 +77,7 @@ func _go(path: String) -> void:
 
 ## Loads what a match needs while the player looks at the home screen. The first match then
 ## opens without reading anything from storage.
-func warm_up(hero: MenuHero3D) -> void:
+func warm_up(hero: MenuHero3D = null) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	_load_match_scene()

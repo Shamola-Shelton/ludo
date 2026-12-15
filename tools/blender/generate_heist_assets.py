@@ -471,11 +471,11 @@ def add_symbol(name, text, size, loc, rot, mat, depth=0.012):
 
 def gold_mat():
     # Phones get no reflections, and fully metallic gold without reflections turns brown.
-    return make_mat("Gold", (1.0, 0.80, 0.22), roughness=0.30, metallic=0.22, emission=(1.0, 0.66, 0.10), strength=0.22)
+    return make_mat("Gold", (1.0, 0.82, 0.24), roughness=0.25, metallic=0.28, emission=(1.0, 0.70, 0.14), strength=0.26)
 
 
 def gold_deep():
-    return make_mat("GoldDeep", (0.93, 0.57, 0.08), roughness=0.5)
+    return make_mat("GoldDeep", (0.90, 0.54, 0.08), roughness=0.42, metallic=0.2)
 
 
 def crown(loc, r, h, points=5, velvet=None, prefix="Crown"):
@@ -562,13 +562,15 @@ def build_thief(crew_key, crew_rgb):
     for sx in (-0.09, 0.09):
         add_sphere(f"Boot{sx}", 0.078, (sx, -0.035, 0.115), scale=(1.0, 1.4, 0.72), mat=m_dark, segs=16, rings=10)
         add_cyl(f"Leg{sx}", 0.066, 0.14, (sx, 0.0, 0.2), mat=m_pants, verts=14)
-    # Striped burglar jumper
-    body = [(0.12, 0.20), (0.170, 0.235), (0.185, 0.27), (0.196, 0.315), (0.198, 0.36), (0.192, 0.40), (0.182, 0.44), (0.166, 0.48), (0.14, 0.52), (0.10, 0.56)]
-    lathe("Torso", body, [m_crew, m_stripe, m_pants], verts=28, bands=[2, 2, 0, 1, 0, 1, 0, 0, 0], sy=0.88)
-    lathe("Belt", [(0.188, 0.245), (0.199, 0.252), (0.202, 0.285), (0.192, 0.295)], m_dark, verts=28, sy=0.9)
-    add_box("Buckle", (0.075, 0.03, 0.055), (0, -0.183, 0.27), mat=m_buckle, bevel=0.01, segments=2)
+    # Striped burglar jumper -> sleek heist hoodie + utility belt pouches
+    body = [(0.12, 0.20), (0.172, 0.235), (0.188, 0.27), (0.198, 0.315), (0.200, 0.36), (0.194, 0.40), (0.184, 0.44), (0.168, 0.48), (0.142, 0.52), (0.105, 0.56)]
+    lathe("Torso", body, [m_crew, m_stripe, m_pants], verts=28, bands=[2, 2, 0, 0, 1, 0, 0, 0, 0], sy=0.88)
+    lathe("Belt", [(0.190, 0.242), (0.202, 0.250), (0.205, 0.288), (0.194, 0.298)], m_dark, verts=28, sy=0.9)
+    add_box("Buckle", (0.082, 0.034, 0.060), (0, -0.186, 0.27), mat=m_buckle, bevel=0.012, segments=2)
+    for sx in (-1, 1):
+        add_box(f"Pouch{sx}", (0.055, 0.055, 0.065), (sx * 0.155, -0.095, 0.268), mat=m_crew_dark, bevel=0.014, segments=2)
     add_box("Backpack", (0.24, 0.12, 0.22), (0, 0.19, 0.40), mat=m_pants, bevel=0.045)
-    add_torus("Scarf", 0.115, 0.042, (0, -0.005, 0.515), scale=(1.0, 0.95, 0.85), mat=m_crew_dark, major_seg=24, minor_seg=10)
+    add_torus("Scarf", 0.122, 0.046, (0, -0.005, 0.520), scale=(1.0, 0.96, 0.88), mat=m_crew_dark, major_seg=24, minor_seg=10)
     for sx in (-1, 1):
         # Sleeve starts inside the shoulder and ends inside the glove, so nothing gapes when it swings
         path = [(sx * x, y, z) for x, y, z in [(0.135, 0.0, 0.47), (0.172, -0.004, 0.43), (0.200, -0.012, 0.385), (0.222, -0.022, 0.34), (0.236, -0.032, 0.30)]]
@@ -850,59 +852,60 @@ def chest_body(w, d, h, m_wood, m_plank):
 
 def build_diamond_chest():
     clear_scene()
-    m_wood = make_mat("ChestPurple", (0.54, 0.27, 0.92), roughness=0.5)
-    m_plank = make_mat("ChestPurpleDark", (0.30, 0.13, 0.56), roughness=0.6)
-    m_in = make_mat("ChestInside", (0.36, 0.13, 0.62), roughness=0.8)
+    m_wood = make_mat("ChestWood", (0.58, 0.32, 0.16), roughness=0.52)
+    m_plank = make_mat("ChestWoodDark", (0.34, 0.17, 0.08), roughness=0.62)
+    m_in = make_mat("ChestInside", (0.24, 0.11, 0.42), roughness=0.8)
     m_gold = gold_mat()
-    w, d, h = 0.54, 0.38, 0.23
+    w, d, h = 0.56, 0.40, 0.24
     chest_body(w, d, h, m_wood, m_plank)
-    add_box("Rim", (w + 0.03, d + 0.03, 0.045), (0, 0, h), mat=m_gold, bevel=0.014, segments=2)
+    add_box("Rim", (w + 0.036, d + 0.036, 0.050), (0, 0, h), mat=m_gold, bevel=0.015, segments=2)
     add_box("Inside", (w - 0.05, d - 0.05, 0.03), (0, 0, h + 0.012), mat=m_in, bevel=0.0)
     # Lid thrown open: round side back, lined side to the player
     swing = (math.radians(-104), 0, 0)
     hinge = (0, d / 2 - 0.005, h + 0.02)
-    half_barrel("Lid", d / 2, 0.15, w, m_wood, hinge, swing, hinge=True)
+    half_barrel("Lid", d / 2, 0.16, w, m_wood, hinge, swing, hinge=True)
     for sx in (-1, 1):
-        half_barrel(f"LidEdge{sx}", d / 2 + 0.014, 0.165, 0.07, m_gold, (sx * (w / 2 - 0.02), hinge[1] + 0.004, hinge[2] - 0.012), swing, hinge=True)
+        half_barrel(f"LidEdge{sx}", d / 2 + 0.016, 0.176, 0.078, m_gold, (sx * (w / 2 - 0.02), hinge[1] + 0.004, hinge[2] - 0.012), swing, hinge=True)
     from mathutils import Matrix, Vector
     turn = Matrix.Rotation(swing[0], 3, 'X')
-    for name, size, off, mat in [("LidRim", (w, d - 0.01, 0.02), -0.004, m_gold), ("LidLining", (w - 0.12, d - 0.09, 0.02), -0.012, m_in)]:
+    for name, size, off, mat in [("LidRim", (w, d - 0.01, 0.024), -0.004, m_gold), ("LidLining", (w - 0.12, d - 0.09, 0.02), -0.012, m_in)]:
         p = turn @ Vector((0, -d / 2, off)) + Vector(hinge)
         add_box(name, size, tuple(p), rot=swing, mat=mat, bevel=0.006, segments=1)
-    add_box("Lock", (0.10, 0.03, 0.12), (0, -d / 2 - 0.015, h - 0.035), mat=m_gold, bevel=0.014, segments=2)
-    add_cyl("Keyhole", 0.017, 0.012, (0, -d / 2 - 0.032, h - 0.03), rot=(math.pi / 2, 0, 0), mat=m_in, verts=12)
+    add_box("Lock", (0.11, 0.034, 0.125), (0, -d / 2 - 0.016, h - 0.032), mat=m_gold, bevel=0.015, segments=2)
+    add_cyl("Keyhole", 0.018, 0.014, (0, -d / 2 - 0.034, h - 0.028), rot=(math.pi / 2, 0, 0), mat=m_in, verts=12)
     # Heaped over the rim: from the high camera the stones are what people see
     for i, (x, y, z, r, tint, rx, ry) in enumerate([
-            (0.005, -0.075, 0.375, 0.150, "cyan", 0.75, 0.05), (-0.170, -0.060, 0.315, 0.112, "pink", 0.70, -0.40),
-            (0.172, -0.055, 0.315, 0.112, "green", 0.65, 0.45), (-0.095, 0.075, 0.395, 0.112, "cyan", 0.45, -0.30),
-            (0.105, 0.080, 0.400, 0.116, "pink", 0.50, 0.30)]):
+            (0.005, -0.075, 0.390, 0.162, "cyan", 0.75, 0.05), (-0.175, -0.060, 0.325, 0.122, "pink", 0.70, -0.40),
+            (0.178, -0.055, 0.325, 0.122, "green", 0.65, 0.45), (-0.098, 0.075, 0.405, 0.120, "cyan", 0.45, -0.30),
+            (0.108, 0.080, 0.410, 0.124, "pink", 0.50, 0.30)]):
         cut_gem(f"Gem{i}", r, (x, y, z), tint, (rx, ry, 0.3 * i))
-    for i, (x, y, z, rx, ry) in enumerate([(-0.085, -0.150, 0.290, 0.7, -0.3), (0.095, -0.150, 0.288, 0.6, 0.4), (-0.205, 0.045, 0.290, 0.2, -0.5),
-                                           (0.210, 0.050, 0.290, 0.3, 0.5), (0.0, 0.10, 0.315, 0.5, 0.0)]):
-        small_coin(f"Coin{i}", (x, y, z), rot=(rx, ry, 0), r=0.066)
+    for i, (x, y, z, rx, ry) in enumerate([(-0.085, -0.155, 0.300, 0.7, -0.3), (0.095, -0.155, 0.298, 0.6, 0.4), (-0.210, 0.045, 0.300, 0.2, -0.5),
+                                           (0.215, 0.050, 0.300, 0.3, 0.5), (0.0, 0.10, 0.325, 0.5, 0.0)]):
+        small_coin(f"Coin{i}", (x, y, z), rot=(rx, ry, 0), r=0.070)
     export_glb("diamond_chest.glb")
 
 
 def build_royal_treasure_chest():
     """The prize of the match. The crown is the hero, the chest is its stand."""
     clear_scene()
-    m_wood = make_mat("RoyalWood", (0.70, 0.20, 0.17), roughness=0.55)
-    m_plank = make_mat("RoyalWoodDark", (0.44, 0.10, 0.10), roughness=0.6)
-    m_velvet = make_mat("RoyalVelvet", (0.50, 0.16, 0.66), roughness=0.9)
-    m_dark = make_mat("Keyhole", (0.16, 0.05, 0.05), roughness=0.5)
+    m_wood = make_mat("RoyalWood", (0.68, 0.30, 0.12), roughness=0.46)
+    m_plank = make_mat("RoyalWoodDark", (0.40, 0.15, 0.06), roughness=0.58)
+    m_velvet = make_mat("RoyalVelvet", (0.62, 0.12, 0.26), roughness=0.82)
+    m_dark = make_mat("Keyhole", (0.14, 0.05, 0.05), roughness=0.5)
     m_gold = gold_mat()
-    w, d, h = 0.74, 0.50, 0.27
+    w, d, h = 0.76, 0.52, 0.29
     chest_body(w, d, h, m_wood, m_plank)
-    half_barrel("Lid", d / 2, 0.17, w, m_wood, (0, 0, h + 0.01))
-    add_box("LidSeam", (w + 0.02, d + 0.02, 0.045), (0, 0, h + 0.005), mat=m_gold, bevel=0.012, segments=2)
-    for sx in (-1, 1):
-        half_barrel(f"LidEdge{sx}", d / 2 + 0.016, 0.188, 0.085, m_gold, (sx * (w / 2 - 0.03), 0, h + 0.01))
-    add_box("LockPlate", (0.17, 0.05, 0.17), (0, -d / 2 - 0.01, h + 0.0), mat=m_gold, bevel=0.02, segments=2)
-    add_cyl("Keyhole", 0.024, 0.02, (0, -d / 2 - 0.034, h + 0.018), rot=(math.pi / 2, 0, 0), mat=m_dark, verts=14)
-    add_box("KeySlot", (0.018, 0.02, 0.05), (0, -d / 2 - 0.034, h - 0.015), mat=m_dark, bevel=0.0)
+    half_barrel("Lid", d / 2, 0.185, w, m_wood, (0, 0, h + 0.01))
+    add_box("LidSeam", (w + 0.028, d + 0.028, 0.052), (0, 0, h + 0.006), mat=m_gold, bevel=0.014, segments=2)
+    for sx in (-1, 0, 1):
+        bw = 0.092 if sx != 0 else 0.062
+        half_barrel(f"LidEdge{sx}", d / 2 + 0.018, 0.204, bw, m_gold, (sx * (w / 2 - 0.032), 0, h + 0.01))
+    add_box("LockPlate", (0.19, 0.055, 0.19), (0, -d / 2 - 0.012, h + 0.0), mat=m_gold, bevel=0.022, segments=2)
+    add_cyl("Keyhole", 0.026, 0.022, (0, -d / 2 - 0.038, h + 0.018), rot=(math.pi / 2, 0, 0), mat=m_dark, verts=14)
+    add_box("KeySlot", (0.020, 0.022, 0.054), (0, -d / 2 - 0.038, h - 0.016), mat=m_dark, bevel=0.0)
     # Cushion and crown
-    lathe("Cushion", [(0.20, 0.425), (0.245, 0.445), (0.258, 0.475), (0.245, 0.505), (0.19, 0.52)], m_velvet, verts=28)
-    crown((0, 0, 0.505), 0.205, 0.34, points=5, velvet=m_velvet)
+    lathe("Cushion", [(0.21, 0.445), (0.260, 0.468), (0.272, 0.500), (0.258, 0.530), (0.20, 0.545)], m_velvet, verts=28)
+    crown((0, 0, 0.530), 0.220, 0.365, points=5, velvet=m_velvet)
     export_glb("royal_treasure_chest.glb")
 
 
@@ -1092,21 +1095,21 @@ def build_board():
     tw = float(lay["track_width"]) * 0.5
     cr = float(lay["corner_radius"])
 
-    m_gold = make_mat("SlabGold", (0.96, 0.70, 0.22), roughness=0.35, metallic=0.35)
-    m_slab = make_mat("SlabNavy", (0.13, 0.17, 0.32), roughness=0.8)
-    m_side = make_mat("SlabSide", (0.08, 0.10, 0.21), roughness=0.85)
-    m_bed = make_mat("TrackBed", (0.07, 0.09, 0.19), roughness=0.9)
-    m_tile = make_mat("Tile", (0.96, 0.92, 0.82), roughness=0.7)
-    m_base = make_mat("BasePlate", (0.8, 0.8, 0.8), roughness=0.6)
-    m_trim = make_mat("BaseTrim", (0.6, 0.6, 0.6), roughness=0.6)
-    m_pad = make_mat("BasePad", (0.5, 0.5, 0.5), roughness=0.7)
-    m_stone = make_mat("DaisStone", (0.22, 0.17, 0.36), roughness=0.7)
-    m_velvet = make_mat("DaisVelvet", (0.42, 0.16, 0.62), roughness=0.75)
+    m_gold = make_mat("SlabGold", (1.0, 0.78, 0.24), roughness=0.28, metallic=0.32, emission=(1.0, 0.65, 0.12), strength=0.16)
+    m_slab = make_mat("SlabNavy", (0.14, 0.19, 0.36), roughness=0.72)
+    m_side = make_mat("SlabSide", (0.07, 0.10, 0.22), roughness=0.80)
+    m_bed = make_mat("TrackBed", (0.06, 0.08, 0.18), roughness=0.88)
+    m_tile = make_mat("Tile", (0.98, 0.94, 0.84), roughness=0.56)
+    m_base = make_mat("BasePlate", (0.8, 0.8, 0.8), roughness=0.52)
+    m_trim = make_mat("BaseTrim", (0.6, 0.6, 0.6), roughness=0.48)
+    m_pad = make_mat("BasePad", (0.5, 0.5, 0.5), roughness=0.68)
+    m_stone = make_mat("DaisStone", (0.20, 0.16, 0.36), roughness=0.55)
+    m_velvet = make_mat("DaisVelvet", (0.36, 0.15, 0.58), roughness=0.65)
 
-    # ---- Slab: dark base, gold trim, navy deck ----
-    poly_prism("SlabSide", rounded_rect(hx + 0.10, hz + 0.10, sr + 0.10, 12), -1.1, -0.16, m_side, bevel=0.10)
-    poly_prism("SlabTrim", rounded_rect(hx + 0.16, hz + 0.16, sr + 0.16, 12), -0.24, -0.02, m_gold, bevel=0.07)
-    poly_prism("SlabDeck", rounded_rect(hx - 0.04, hz - 0.04, sr - 0.04, 12), -0.1, 0.02, m_slab, bevel=0.03)
+    # ---- Slab: dark base, gleaming gold trim, navy deck ----
+    poly_prism("SlabSide", rounded_rect(hx + 0.12, hz + 0.12, sr + 0.12, 12), -1.15, -0.14, m_side, bevel=0.11)
+    poly_prism("SlabTrim", rounded_rect(hx + 0.20, hz + 0.20, sr + 0.20, 12), -0.22, 0.04, m_gold, bevel=0.08)
+    poly_prism("SlabDeck", rounded_rect(hx - 0.04, hz - 0.04, sr - 0.04, 12), -0.1, 0.04, m_slab, bevel=0.04)
 
     # ---- Dark bed under track and lanes, so tiles read as a crisp path ----
     bed = tw + 0.09
@@ -1129,40 +1132,45 @@ def build_board():
             pts = [bxy(p) for p in shape["outline"]]
             poly_prism(f"Tile_{sid}", pts, 0.0, TILE_TOP, m_tile, bevel=0.055, origin=bxy(nd["pos"]))
         else:
-            dx, dz = (float(v) - 0.06 for v in shape["half"])
-            poly_prism("Center_48", rounded_rect(dx, dz, 0.4, 8), 0.0, 0.28, m_stone, bevel=0.06)
-            poly_prism("CenterTrim", rounded_rect(dx - 0.1, dz - 0.1, 0.34, 8), 0.2, 0.35, m_gold, bevel=0.04)
-            poly_prism("CenterTop_48", rounded_rect(dx - 0.24, dz - 0.24, 0.26, 8), 0.3, CENTER_TOP, m_velvet, bevel=0.04)
+            dx, dz = (float(v) - 0.05 for v in shape["half"])
+            poly_prism("Center_48", rounded_rect(dx, dz, 0.42, 8), 0.0, 0.28, m_stone, bevel=0.06)
+            poly_prism("CenterTrim", rounded_rect(dx - 0.09, dz - 0.09, 0.36, 8), 0.20, 0.37, m_gold, bevel=0.045)
+            poly_prism("CenterTop_48", rounded_rect(dx - 0.23, dz - 0.23, 0.28, 8), 0.30, CENTER_TOP, m_velvet, bevel=0.04)
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    add_sphere(f"DaisStud{sx}{sy}", 0.09, (sx * (dx - 0.20), sy * (dz - 0.20), 0.375), scale=(1, 1, 0.55), mat=m_gold, segs=12, rings=8)
 
-    # ---- Crew homes: trim + plate + 4 pads; Godot tints them per crew ----
+    # ---- Crew homes: trim + plate + 4 sculpted sockets; Godot tints them per crew ----
     for key, pd in board["players"].items():
         o = bxy(pd["base_center"])
         bw, bh = (float(v) for v in pd["base_half"])
-        poly_prism(f"BaseTrim_{key}", rounded_rect(bw, bh, 0.42, 8), 0.0, 0.2, m_trim, bevel=0.05, origin=o)
-        poly_prism(f"Base_{key}", rounded_rect(bw - 0.11, bh - 0.11, 0.34, 8), 0.1, BASE_TOP, m_base, bevel=0.05, origin=o)
-        pads = [add_cyl(f"Pad{i}", 0.48, 0.03, (*bxy(sl), BASE_TOP + 0.005), mat=m_pad, verts=36)
-                for i, sl in enumerate(pd["base_slots"])]
+        poly_prism(f"BaseTrim_{key}", rounded_rect(bw, bh, 0.44, 8), 0.0, 0.21, m_trim, bevel=0.055, origin=o)
+        poly_prism(f"Base_{key}", rounded_rect(bw - 0.11, bh - 0.11, 0.35, 8), 0.10, BASE_TOP, m_base, bevel=0.055, origin=o)
+        pads = []
+        for i, sl in enumerate(pd["base_slots"]):
+            px, py = bxy(sl)
+            pads.append(add_cyl(f"Pad{i}", 0.49, 0.032, (px, py, BASE_TOP + 0.004), mat=m_pad, verts=36, bevel=0.012))
+            pads.append(add_torus(f"PadRim{i}", 0.48, 0.032, (px, py, BASE_TOP + 0.016), mat=m_pad, major_seg=32, minor_seg=8))
         join(pads, f"BasePads_{key}")
     export_glb("board_heist.glb")
 
 
 def build_vault_hatch():
-    """Vault Gate marker: a round bank-vault hatch set flat into the tile, so it reads from
-    the high camera at any board rotation and thieves can stand on it."""
+    """Vault Gate marker: a glowing team-coloured vault portal ring over a round steel bank hatch."""
     clear_scene()
-    m_steel = make_mat("HatchSteel", (0.62, 0.67, 0.76), roughness=0.35, metallic=0.4)
-    m_dark = make_mat("HatchDark", (0.20, 0.24, 0.34), roughness=0.5, metallic=0.3)
-    m_frame = make_mat("CrewFrame", (0.9, 0.9, 0.95), roughness=0.4)
-    m_glow = make_mat("CrewGlow", (1.0, 1.0, 1.0), roughness=0.2, emission=(1.0, 1.0, 1.0), strength=1.5)
-    add_cyl("Frame", 0.47, 0.06, (0, 0, 0.03), mat=m_frame, verts=40, bevel=0.02)
-    add_cyl("Door", 0.38, 0.05, (0, 0, 0.055), mat=m_steel, verts=40, bevel=0.015)
-    add_torus("GlowRim", 0.4, 0.025, (0, 0, 0.07), mat=m_glow, major_seg=40, minor_seg=8)
+    m_steel = make_mat("HatchSteel", (0.68, 0.74, 0.84), roughness=0.28, metallic=0.45)
+    m_dark = make_mat("HatchDark", (0.18, 0.22, 0.34), roughness=0.45, metallic=0.35)
+    m_frame = make_mat("CrewFrame", (0.94, 0.96, 1.0), roughness=0.32)
+    m_glow = make_mat("CrewGlow", (1.0, 1.0, 1.0), roughness=0.15, emission=(1.0, 1.0, 1.0), strength=2.2)
+    add_cyl("Frame", 0.49, 0.075, (0, 0, 0.038), mat=m_frame, verts=40, bevel=0.024)
+    add_cyl("Door", 0.39, 0.055, (0, 0, 0.060), mat=m_steel, verts=40, bevel=0.016)
+    add_torus("GlowRim", 0.425, 0.044, (0, 0, 0.085), mat=m_glow, major_seg=44, minor_seg=10)
     for i in range(8):
         a = i * math.tau / 8
-        add_cyl(f"Bolt{i}", 0.032, 0.03, (math.cos(a) * 0.315, math.sin(a) * 0.315, 0.085), mat=m_dark, verts=10)
-    add_torus("Wheel", 0.17, 0.028, (0, 0, 0.1), mat=m_dark, major_seg=28, minor_seg=8)
+        add_cyl(f"Bolt{i}", 0.034, 0.036, (math.cos(a) * 0.315, math.sin(a) * 0.315, 0.090), mat=m_dark, verts=10)
+    add_torus("Wheel", 0.175, 0.030, (0, 0, 0.106), mat=m_dark, major_seg=28, minor_seg=8)
     for i in range(3):
-        add_box(f"Spoke{i}", (0.4, 0.04, 0.03), (0, 0, 0.1), rot=(0, 0, i * math.pi / 3), mat=m_dark, bevel=0.008)
+        add_box(f"Spoke{i}", (0.40, 0.042, 0.032), (0, 0, 0.106), rot=(0, 0, i * math.pi / 3), mat=m_dark, bevel=0.008)
     export_glb("vault_hatch.glb")
 
 

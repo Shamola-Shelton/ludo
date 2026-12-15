@@ -229,7 +229,7 @@ func _style_tiles() -> void:
 			continue
 		_tile_nodes[sid] = mi
 		if sid != graph.center_space_id:
-			mi.material_override = _mat(get_tile_color(sid), 0.62)
+			mi.material_override = _mat(get_tile_color(sid), 0.50)
 
 
 func _style_bases() -> void:
@@ -248,9 +248,9 @@ func _style_bases() -> void:
 			if active:
 				_trim_mats[seat_idx] = tm
 		if plate != null:
-			plate.material_override = _mat(col if active else INACTIVE_BASE, 0.6)
+			plate.material_override = _mat(col if active else INACTIVE_BASE, 0.48)
 		if pads != null:
-			pads.material_override = _mat(col.darkened(0.32) if active else INACTIVE_BASE.darkened(0.3), 0.75)
+			pads.material_override = _mat(col.darkened(0.32) if active else INACTIVE_BASE.darkened(0.3), 0.68)
 		if not active:
 			var grate := ModelLibrary.instantiate_model("jail_grate")
 			if grate != null:
@@ -282,10 +282,37 @@ func _build_markers() -> void:
 			star.rotation.y = view_yaw
 			star.set_meta("face_view", true)
 			add_child(star)
-		var glow := VFX3D.make_ray_disc(col.lightened(0.45), 1.5, 0.0)
+		var glow := VFX3D.make_ray_disc(col.lightened(0.45), 1.65, 0.22)
 		glow.position = gate_pos + Vector3(0, 0.14, 0)
 		add_child(glow)
 		_gate_glows[seat_idx] = glow
+		# Glowing team-coloured portal arch framing the Vault Gate (art-reference signature)
+		var arch := _make_gate_arch(col)
+		arch.position = gate_pos + Vector3(0, 0.06, 0)
+		# Orient arch perpendicular to the lane axis pointing toward the center
+		arch.rotation.y = PI * 0.5 if absf(gate_pos.x) > absf(gate_pos.z) else 0.0
+		_board_model.add_child(arch)
+
+
+func _make_gate_arch(col: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.44
+	tm.outer_radius = 0.56
+	tm.rings = 24
+	tm.ring_segments = 12
+	mi.mesh = tm
+	# Stand the torus upright so its upper half forms a glowing portal arch over the hatch
+	mi.rotation.x = PI * 0.5
+	mi.scale = Vector3(1.0, 1.0, 0.72)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col.lightened(0.32)
+	m.roughness = 0.22
+	m.emission_enabled = true
+	m.emission = col.lightened(0.25)
+	m.emission_energy_multiplier = 1.45
+	mi.material_override = m
+	return mi
 
 
 ## Two-way arrows on the lanes: any crew may walk any lane, in either direction. The middle tile
@@ -395,8 +422,12 @@ func sync_board_items(state: MatchState) -> void:
 		if locked_chest != null:
 			locked_chest.position = _chest_pos()
 			locked_chest.rotation.y = view_yaw
-			locked_chest.scale = Vector3.ONE * (1.0 if state.grand_heist_state == "secured" else 1.7)
+			locked_chest.scale = Vector3.ONE * (1.0 if state.grand_heist_state == "secured" else 1.75)
 			_pickups_container.add_child(locked_chest)
+			if state.grand_heist_state != "secured":
+				var aura := VFX3D.make_ray_disc(Color("#FFD24A"), 2.8, 0.52)
+				aura.position = _chest_pos() + Vector3(0, 0.06, 0)
+				_pickups_container.add_child(aura)
 
 	for sid_raw in state.board_treasures.keys():
 		var sid := int(sid_raw)

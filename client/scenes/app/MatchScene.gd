@@ -496,11 +496,24 @@ func _make_title_block(title_size: int, info_size: int) -> Control:
 func _make_roll_button() -> void:
 	_roll_btn = Button.new()
 	_roll_btn.text = "ROLL"
-	_roll_btn.add_theme_font_size_override("font_size", 62)
-	UIStyle.style_button(_roll_btn, UIStyle.GOLD, true, 30)
-	var idle := UIStyle.make_panel_style(Color("#1D2850"), Color("#131B38"), 30, 3, 8)
+	_roll_btn.add_theme_font_size_override("font_size", 68)
+	UIStyle.style_button(_roll_btn, UIStyle.GOLD, true, 32)
+	for st_name in ["normal", "hover", "pressed"]:
+		var sb := _roll_btn.get_theme_stylebox(st_name) as StyleBoxFlat
+		sb.border_color = Color("#A85C08")
+		sb.border_width_bottom = 12
+		sb.shadow_color = Color(1.0, 0.72, 0.16, 0.30)
+		sb.shadow_size = 20
+		sb.shadow_offset = Vector2(0, 4)
+	_roll_btn.add_theme_color_override("font_color", Color.WHITE)
+	_roll_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	_roll_btn.add_theme_color_override("font_pressed_color", Color("#FFF2CC"))
+	_roll_btn.add_theme_color_override("font_outline_color", Color("#7A3F04"))
+	_roll_btn.add_theme_constant_override("outline_size", 16)
+	UIStyle.add_gloss(_roll_btn, 32.0, true)
+	var idle := UIStyle.make_panel_style(Color("#1A244A"), Color("#2E3E72"), 32, 3, 8)
 	_roll_btn.add_theme_stylebox_override("disabled", idle)
-	_roll_btn.add_theme_color_override("font_disabled_color", Color("#AEBCE8"))
+	_roll_btn.add_theme_color_override("font_disabled_color", Color("#8FA2D6"))
 	_roll_btn.pressed.connect(_on_roll_pressed)
 
 
@@ -515,7 +528,12 @@ func _make_gadget_row(btn_size: Vector2) -> Control:
 	for slot_idx in range(2):
 		var gbtn := Button.new()
 		gbtn.custom_minimum_size = btn_size
-		UIStyle.style_button(gbtn, Color("#2C3D66"), false, 22)
+		UIStyle.style_button(gbtn, Color("#1D2A54"), false, 24)
+		for st_name in ["normal", "hover", "pressed"]:
+			var gsb := gbtn.get_theme_stylebox(st_name) as StyleBoxFlat
+			gsb.border_color = Color("#465FA0")
+			gsb.set_border_width_all(3)
+			gsb.border_width_bottom = 8
 		gbtn.pressed.connect(_on_gadget_slot_pressed.bind(slot_idx))
 		row.add_child(gbtn)
 		var icon := Icons.make_rect("", Vector2(98, 98))
@@ -545,8 +563,8 @@ func _make_die_view(px: int) -> Control:
 	var tile := PanelContainer.new()
 	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var back := Color("#16204A")
-	var frame := UIStyle.make_panel_style(back, Color("#33437A"), 30, 4, 8, 8, 8)
+	var back := Color("#151F42")
+	var frame := UIStyle.make_panel_style(back, Color("#465FA0"), 30, 4, 8, 8, 8)
 	frame.content_margin_bottom = 12
 	tile.add_theme_stylebox_override("panel", frame)
 	px -= 20
