@@ -115,11 +115,14 @@ Find it under "Policy and programs" > "App content", or through the tasks on the
 **Yes, my app contains ads.** (Google AdMob)
 
 ### 4.3 App access / sign-in details
-**All functionality is available without special access.** If there is room for a note:
+**Is any part of your app restricted? Answer: Yes.** Google counts one-time products (paid items, Premium and
+"Remove ads") as a restriction, even though everything else is free. Then:
 
-```
-Everything in the game can be played without an account. Signing in with Google is optional and is only needed to buy something in the shop; any Google account works. No test login is needed.
-```
+- Sign-in details: add one set of instructions:
+  - Instruction name: Play the game
+  - Instructions: `Everything in the game can be played without an account. Signing in with Google is optional and is only needed to buy something in the shop. Reviewers can test purchases with a licence tester account.`
+  - Username and password: leave empty. Google sign-in uses the Google account; no test login is provided.
+- Do not answer "No" even if the page suggests it. Show me the exact form and wait for my OK before saving.
 
 ### 4.4 Content rating
 Start the questionnaire with the email `hello@shelnovalabs.com` and the category **Game**. I accept the
